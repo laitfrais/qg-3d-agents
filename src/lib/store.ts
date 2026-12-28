@@ -1,0 +1,268 @@
+"use client";
+
+import { create } from "zustand";
+import { SEED_WORLD } from "./seed-world";
+import { isInternalSignal, parseSignal, signalIsFresh } from "./signals";
+import { effectiveLiveStatus, normalizeStatus } from "./status";
+import {
+  getContact,
+  getMeeting,
+  initOfficeSim,
+  setLiveReader,
+  startContact,
+  startGlobalMeeting,
+  startNpcAction,
+} from "./office-sim";
+import type {
+  AgentRecord,
+  AgentStateRecord,
+  AgentStatus,
+  ChatMessage,
+  ScreenRecord,
+  WorldSeed,
+} from "./types";
+
+const READ_KEY = "qg3d-read";
+
+type CameraMode = "aerial" | "fpv";
+
+type QgState = {
+  ready: boolean;
+  demoMode: boolean;
+  remote: boolean;
+  agents: AgentRecord[];
+  states: Record<string, AgentStateRecord>;
+  messages: Record<string, ChatMessage[]>;
+  screens: ScreenRecord[];
+  liveData: WorldSeed["liveData"];
+  metricHistory: WorldSeed["metricHistory"];
+  selectedAgentId: string | null;
+  selectedScreenId: string | null;
+  cameraMode: CameraMode;
+  focusZone: string | null;
+  paletteOpen: boolean;
+  actionsOpen: boolean;
+  demoOpen: boolean;
+  unread: Record<string, number>;
+  bannerTick: number;
+  hydrate: () => void;
+  selectAgent: (id: string | null) => void;
+  selectScreen: (id: string | null) => void;
+  setCameraMode: (mode: CameraMode) => void;
+  setFocusZone: (zone: string | null) => void;
+  setPaletteOpen: (open: boolean) => void;
+  setActionsOpen: (open: boolean) => void;
+  setDemoOpen: (open: boolean) => void;
+  markRead: (agentId: string) => void;
+  applyRemoteState: (state: AgentStateRecord) => void;
+  ingestMessage: (message: ChatMessage, replaySignals: boolean) => void;
+  setAgentStatus: (agentId: string, status: AgentStatus, summary?: string) => void;
+  sendLocalChat: (agentId: string, content: string) => void;
+  simulateReply: (agentId: string, content: string) => void;
+  triggerContact: (from: string, to: string[], summary: string) => void;
+  triggerAction: (agentId: string, type: string) => void;
+  triggerMeeting: (reason: string) => void;
+  bumpBanner: () => void;
+};
+
+function loadReads(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(READ_KEY) ?? "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+function saveReads(reads: Record<string, string>) {
+  localStorage.setItem(READ_KEY, JSON.stringify(reads));
+}
+
+function countUnread(messages: ChatMessage[], lastRead: string | undefined): number {
+  return messages.filter((message) => {
+    if (message.role !== "assistant") return false;
+    if (isInternalSignal(message.content)) return false;
+    if (!lastRead) return true;
+    return message.createdAt > lastRead;
+  }).length;
+}
+
+function groupMessages(messages: ChatMessage[]): Record<string, ChatMessage[]> {
+  const grouped: Record<string, ChatMessage[]> = {};
+  for (const message of messages) {
+    if (isInternalSignal(message.content)) continue;
+    grouped[message.agentId] ??= [];
+    grouped[message.agentId].push(message);
+  }
+  return grouped;
+}
+
+export const useQgStore = create<QgState>((set, get) => ({
+  ready: false,
+  demoMode: true,
+  remote: false,
+  agents: SEED_WORLD.agents,
+  states: Object.fromEntries(SEED_WORLD.states.map((state) => [state.agentId, state])),
+  messages: groupMessages(SEED_WORLD.messages),
+  screens: SEED_WORLD.screens,
+  liveData: SEED_WORLD.liveData,
+  metricHistory: SEED_WORLD.metricHistory,
+  selectedAgentId: null,
+  selectedScreenId: null,
+  cameraMode: "aerial",
+  focusZone: null,
+  paletteOpen: false,
+  actionsOpen: false,
+  demoOpen: false,
+  unread: {},
+  bannerTick: 0,
+
+  hydrate: () => {
+    initOfficeSim();
+    setLiveReader((id) => {
+      const state = get().states[id];
+      return {
+        status: state?.status ?? "waiting_work",
+        observedAt: state?.observedAt ?? new Date().toISOString(),
+      };
+    });
+    const reads = loadReads();
+    const unread: Record<string, number> = {};
+    const grouped = get().messages;
+    for (const agent of get().agents) {
+      unread[agent.id] = countUnread(grouped[agent.id] ?? [], reads[agent.id]);
+    }
+    const remote = Boolean(
+      process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    );
+    set({ ready: true, unread, remote, demoMode: !remote });
+  },
+
+  selectAgent: (id) => {
+    set({ selectedAgentId: id, selectedScreenId: null });
+    if (id) get().markRead(id);
+  },
+  selectScreen: (id) => set({ selectedScreenId: id }),
+  setCameraMode: (mode) => set({ cameraMode: mode }),
+  setFocusZone: (zone) => set({ focusZone: zone }),
+  setPaletteOpen: (open) => set({ paletteOpen: open }),
+  setActionsOpen: (open) => set({ actionsOpen: open }),
+  setDemoOpen: (open) => set({ demoOpen: open }),
+
+  markRead: (agentId) => {
+    const reads = loadReads();
+    reads[agentId] = new Date().toISOString();
+    saveReads(reads);
+    set({ unread: { ...get().unread, [agentId]: 0 } });
+  },
+
+  applyRemoteState: (state) => {
+    set({ states: { ...get().states, [state.agentId]: state } });
+  },
+
+  ingestMessage: (message, replaySignals) => {
+    const signal = parseSignal(message.content);
+    if (signal) {
+      if (replaySignals || signalIsFresh(message.createdAt)) {
+        if (signal.kind === "peer_contact") startContact(signal.from, signal.to, signal.summary);
+        if (signal.kind === "npc_action") startNpcAction(signal.agent, signal.type);
+        if (signal.kind === "global_meeting") startGlobalMeeting(signal.reason);
+        set({ bannerTick: get().bannerTick + 1 });
+      }
+      return;
+    }
+    const current = get().messages[message.agentId] ?? [];
+    if (current.some((item) => item.id === message.id)) return;
+    const next = [...current, message].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const messages = { ...get().messages, [message.agentId]: next };
+    const selected = get().selectedAgentId === message.agentId;
+    if (selected) get().markRead(message.agentId);
+    const unread = { ...get().unread };
+    if (!selected && message.role === "assistant") {
+      unread[message.agentId] = (unread[message.agentId] ?? 0) + 1;
+    }
+    if (message.role === "user") {
+      get().markRead(message.agentId);
+      unread[message.agentId] = 0;
+    }
+    set({ messages, unread });
+  },
+
+  setAgentStatus: (agentId, status, summary) => {
+    const previous = get().states[agentId];
+    const next: AgentStateRecord = {
+      agentId,
+      status: normalizeStatus(status),
+      needsInput: status === "needs_input",
+      summary: summary ?? previous?.summary ?? "",
+      reason: status === "needs_input" ? "validation" : "",
+      source: "demo",
+      observedAt: new Date().toISOString(),
+      expiresAt: null,
+      seenAt: new Date().toISOString(),
+    };
+    set({ states: { ...get().states, [agentId]: next } });
+  },
+
+  sendLocalChat: (agentId, content) => {
+    const message: ChatMessage = {
+      id: `local-${Date.now()}`,
+      agentId,
+      role: "user",
+      content,
+      source: "qg3d",
+      attachments: [],
+      createdAt: new Date().toISOString(),
+    };
+    get().ingestMessage(message, true);
+    get().setAgentStatus(agentId, "working", "Traite ton message.");
+    window.setTimeout(() => {
+      get().simulateReply(
+        agentId,
+        `Bien reçu. Je m'en occupe et je reviens vers toi.\n\n> ${content.slice(0, 280)}`,
+      );
+    }, 1400);
+  },
+
+  simulateReply: (agentId, content) => {
+    const message: ChatMessage = {
+      id: `reply-${Date.now()}`,
+      agentId,
+      role: "assistant",
+      content,
+      source: "demo",
+      attachments: [],
+      createdAt: new Date().toISOString(),
+    };
+    get().ingestMessage(message, true);
+    get().setAgentStatus(agentId, "done", "Réponse envoyée dans le fil.");
+  },
+
+  triggerContact: (from, to, summary) => {
+    startContact(from, to, summary);
+    set({ bannerTick: get().bannerTick + 1 });
+  },
+  triggerAction: (agentId, type) => {
+    startNpcAction(agentId, type);
+    set({ bannerTick: get().bannerTick + 1 });
+  },
+  triggerMeeting: (reason) => {
+    startGlobalMeeting(reason);
+    set({ bannerTick: get().bannerTick + 1 });
+  },
+  bumpBanner: () => set({ bannerTick: get().bannerTick + 1 }),
+}));
+
+export function displayStatusOf(agentId: string): ReturnType<typeof effectiveLiveStatus> | "absent" {
+  const state = useQgStore.getState().states[agentId];
+  if (!state) return "waiting_work";
+  return effectiveLiveStatus(state.status, state.observedAt);
+}
+
+export function meetingSnapshot() {
+  return getMeeting();
+}
+
+export function contactSnapshot() {
+  return getContact();
+}

@@ -1,0 +1,89 @@
+# QG 3D des agents IA
+
+Application web qui montre, dans un bureau 3D, l'état d'une équipe d'agents, permet de discuter avec chacun et met en scène leurs visites, actions et réunions.
+
+Sans variables Supabase, le front démarre sur le jeu de données local (`src/lib/seed-world.ts`) et le mode démo. Aucune écriture réseau n'est faite dans ce mode.
+
+## Lancer en local
+
+```bash
+npm install
+npm run dev
+```
+
+Ouvrir `http://localhost:3000`. La scène se charge côté client. `Ctrl/Cmd + K` ouvre la palette de commandes.
+
+Vérifier les trajets vers les boîtes aux lettres :
+
+```bash
+npm run test:nav
+```
+
+## Brancher Supabase
+
+1. Créer un projet Supabase.
+2. Appliquer `supabase/migrations/20261228120000_qg3d_init.sql`.
+3. Créer le bucket public `chat-images` (10 Mo, PNG/JPEG/WebP/GIF) et le bucket privé `peer-files` (25 Mo, URL signées 72 h).
+4. Déployer la fonction : `supabase functions deploy ingest`.
+5. Insérer un monde, les agents du seed, leurs états initiaux, puis une clé d'ingestion :
+
+```sql
+insert into ingest_keys (world_id, key_hash, scopes)
+values (
+  '<world-id>',
+  encode(digest('<clé-en-clair>', 'sha256'), 'hex'),
+  array['agent.state', 'metric.point', 'chat.message']
+);
+```
+
+6. Renseigner les variables d'environnement du serveur Next.js :
+
+| Variable | Rôle |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | URL publique du projet |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Clé anonyme, lecture RLS |
+| `NEXT_PUBLIC_WORLD_ID` | Identifiant du monde |
+| `SUPABASE_SERVICE_ROLE_KEY` | Écritures serveur |
+| `INGEST_URL` | URL de la fonction `ingest` |
+| `INGEST_KEY` | Clé d'ingestion en clair, côté serveur uniquement |
+| `WEBHOOK_FALLBACK_URL` | Webhook de repli |
+| `WEBHOOK_SIGNING_SECRET` | Secret HMAC des webhooks sortants |
+
+La liste des agents affichés vient du seed. Un agent seulement présent en base n'apparaît pas dans la scène. Le layout distant n'est adopté que s'il couvre les bureaux et zones du seed.
+
+## Brancher un agent
+
+Installer `scripts/report.py` et un fichier `~/.qg3d/config.json` en droits `600` :
+
+```json
+{
+  "ingest_url": "https://<projet>.supabase.co/functions/v1/ingest",
+  "ingest_key": "<clé>",
+  "peer_url": "https://<qg>/api/peer",
+  "register_url": "https://<qg>/api/webhooks/register"
+}
+```
+
+Consigne à donner à chaque agent :
+
+- `working` dès le début d'une tâche de fond ;
+- `needs_input` quand il attend une réponse ;
+- `done` uniquement avec la réponse finale, jamais depuis un sous-agent ;
+- recopier chaque réponse finale avec `chat-mirror` ;
+- après un message à un collègue, envoyer `contact`.
+
+Exemples :
+
+```bash
+python3 scripts/report.py state --provider local --external-id atlas-lea --status working --summary "Parcours d'inscription"
+python3 scripts/report.py chat-reply --provider local --external-id atlas-lea --content "C'est prêt." --status done
+python3 scripts/report.py contact --provider local --external-id atlas-lea --to atlas-noah --summary "Point API"
+python3 scripts/report.py meeting --provider local --external-id dir-claire --reason "Point hebdo"
+python3 scripts/report.py bots
+```
+
+Les contacts, actions et réunions voyagent comme des messages de chat préfixés (`[peer_contact]`, `[npc_action]`, `[global_meeting]`). Le front les retire des fils et des non-lus, puis joue l'animation s'ils ont moins de 60 secondes.
+
+## Accès
+
+L'application publiée s'appuie sur la connexion Grok Bot. Il n'y a pas d'écran de mot de passe propre à l'application. Les routes appelées par les agents restent protégées par la clé d'ingestion.
