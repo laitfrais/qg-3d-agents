@@ -15,7 +15,7 @@ npm install
 npm run dev
 ```
 
-Ouvrir `http://localhost:3000`. `Ctrl/Cmd + K` ouvre la palette.
+Ouvrir `http://localhost:3000`. `Ctrl/Cmd + K` ouvre la palette. `4` ouvre la balade : flèches ou ZQSD/WASD, glisser pour regarder, Maj pour courir, E près d’un agent pour lui parler, Échap ou `1` pour revenir au bureau.
 
 Pour parler : maintenir `V` ou `Espace`, ou le bouton micro. Relâcher envoie la phrase. Un prénom en tête (« Sylvie, … », « Grok, … ») choisit le destinataire. Sinon, c’est l’agent sélectionné, celui au bureau, ou Grok Bot. Chrome ou Edge sont nécessaires.
 

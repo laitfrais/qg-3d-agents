@@ -36,6 +36,7 @@ const PRESETS: Array<{ id: CameraMode; key: string; label: string }> = [
   { id: "desk", key: "1", label: "Bureau" },
   { id: "rooms", key: "2", label: "Salles" },
   { id: "openspace", key: "3", label: "Open-space" },
+  { id: "fpv", key: "4", label: "Balade" },
   { id: "command", key: "Tab", label: "Centre de commande" },
 ];
 
@@ -54,6 +55,7 @@ export function QgHud() {
   const openDesk = useQgStore((state) => state.openDesk);
   const leoMessages = useQgStore((state) => state.leoMessages);
   const voiceEvents = useQgStore((state) => state.voiceEvents);
+  const walkNearbyId = useQgStore((state) => state.walkNearbyId);
   const paletteOpen = useQgStore((state) => state.paletteOpen);
   const demoOpen = useQgStore((state) => state.demoOpen);
   const bannerTick = useQgStore((state) => state.bannerTick);
@@ -82,6 +84,11 @@ export function QgHud() {
       if (event.key === "Escape") {
         setPaletteOpen(false);
         setActionsOpen(false);
+        if (useQgStore.getState().cameraMode === "fpv") {
+          useQgStore.getState().selectAgent(null);
+          setCameraMode("desk");
+          setFocusZone("leo");
+        }
       }
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
@@ -90,6 +97,14 @@ export function QgHud() {
         useQgStore.getState().selectAgent(null);
         setCameraMode("command");
         setFocusZone(null);
+        return;
+      }
+      if (event.key.toLowerCase() === "e" && useQgStore.getState().cameraMode === "fpv") {
+        const nearby = useQgStore.getState().walkNearbyId;
+        if (nearby) {
+          event.preventDefault();
+          useQgStore.getState().selectAgent(nearby);
+        }
         return;
       }
       const preset = PRESETS.find((item) => item.key === event.key);
@@ -391,8 +406,10 @@ export function QgHud() {
         <VoiceHud />
         <VoiceReplies />
         {cameraMode === "fpv" ? (
-          <div className="absolute bottom-20 left-1/2 -translate-x-1/2 rounded-lg border border-white/10 bg-[#0d1424]/70 px-3 py-1 text-xs text-[#93a4bd] backdrop-blur-md">
-            ZQSD / WASD pour marcher, clic pour verrouiller le pointeur
+          <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-lg border border-white/30 bg-[#f6f1e7]/90 px-3 py-1 text-xs text-[#2a2118] backdrop-blur-md">
+            {walkNearbyId
+              ? `${agents.find((agent) => agent.id === walkNearbyId)?.name ?? "Agent"} · E ou clic pour parler`
+              : "Flèches ou ZQSD / WASD · Maj pour courir · glisser pour regarder · Échap pour le bureau"}
           </div>
         ) : null}
       </div>

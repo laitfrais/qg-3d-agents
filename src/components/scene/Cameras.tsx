@@ -4,7 +4,7 @@ import { OrbitControls } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { WALL_BOXES, pointInAabb, ZONE_FOCUS } from "@/lib/building-plan";
+import { WALL_BOXES, pointInAabb, pointWalkableBase, ZONE_FOCUS } from "@/lib/building-plan";
 import { FIRST_PERSON_OBSTACLES } from "@/lib/office-plan";
 import { getRuntime } from "@/lib/office-sim";
 import { useQgStore, type CameraMode } from "@/lib/store";
@@ -19,6 +19,7 @@ const PRESETS: Record<Exclude<CameraMode, "fpv">, { position: [number, number, n
 };
 
 function blocked(x: number, z: number): boolean {
+  if (!pointWalkableBase(x, z)) return true;
   const boxes = [...WALL_BOXES, ...FIRST_PERSON_OBSTACLES];
   return boxes.some((box) => pointInAabb(x, z, box, 0.28));
 }
@@ -121,60 +122,113 @@ function PresetCamera() {
 function FirstPersonCamera() {
   const { camera, gl } = useThree();
   const yaw = useRef(0);
-  const pitch = useRef(-0.08);
-  const pos = useRef(new THREE.Vector3(0, 1.55, -2.7));
+  const pitch = useRef(-0.04);
+  const pos = useRef(new THREE.Vector3(0.9, 1.6, 0.35));
+  const vel = useRef({ x: 0, z: 0 });
+  const dragging = useRef(false);
+  const lastPointer = useRef({ x: 0, y: 0 });
 
   useEffect(() => {
     camera.position.copy(pos.current);
     const onKey = (event: KeyboardEvent, down: boolean) => {
-      keys[down ? "add" : "delete"](event.key.toLowerCase());
+      const key = event.key.toLowerCase();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key) || key.startsWith("arrow")) {
+        event.preventDefault();
+      }
+      keys[down ? "add" : "delete"](key);
     };
     const down = (event: KeyboardEvent) => onKey(event, true);
     const up = (event: KeyboardEvent) => onKey(event, false);
-    const move = (event: MouseEvent) => {
-      if (document.pointerLockElement !== gl.domElement) return;
-      yaw.current -= event.movementX * 0.0022;
-      pitch.current = Math.max(-1.2, Math.min(1.2, pitch.current - event.movementY * 0.0022));
+    const look = (dx: number, dy: number) => {
+      yaw.current -= dx * 0.0024;
+      pitch.current = Math.max(-1.15, Math.min(1.15, pitch.current - dy * 0.0024));
     };
-    const click = () => {
-      void gl.domElement.requestPointerLock();
+    const move = (event: MouseEvent) => {
+      if (document.pointerLockElement === gl.domElement) {
+        look(event.movementX, event.movementY);
+        return;
+      }
+      if (!dragging.current) return;
+      look(event.clientX - lastPointer.current.x, event.clientY - lastPointer.current.y);
+      lastPointer.current = { x: event.clientX, y: event.clientY };
+    };
+    const pointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      dragging.current = true;
+      lastPointer.current = { x: event.clientX, y: event.clientY };
+    };
+    const pointerUp = () => {
+      dragging.current = false;
+    };
+    const click = (event: MouseEvent) => {
+      if (event.detail > 1) return;
+      if (document.pointerLockElement !== gl.domElement) void gl.domElement.requestPointerLock();
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("mousemove", move);
-    gl.domElement.addEventListener("click", click);
+    window.addEventListener("pointerup", pointerUp);
+    gl.domElement.addEventListener("pointerdown", pointerDown);
+    gl.domElement.addEventListener("dblclick", click);
     return () => {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       window.removeEventListener("mousemove", move);
-      gl.domElement.removeEventListener("click", click);
+      window.removeEventListener("pointerup", pointerUp);
+      gl.domElement.removeEventListener("pointerdown", pointerDown);
+      gl.domElement.removeEventListener("dblclick", click);
       if (document.pointerLockElement) document.exitPointerLock();
+      keys.clear();
+      useQgStore.getState().setWalkNearby(null);
     };
   }, [camera, gl]);
 
   useFrame((_, dt) => {
-    const speed = 3.4;
+    const step = Math.min(dt, 0.05);
     let forward = 0;
     let strafe = 0;
     if (keys.has("z") || keys.has("w") || keys.has("arrowup")) forward += 1;
     if (keys.has("s") || keys.has("arrowdown")) forward -= 1;
     if (keys.has("q") || keys.has("a") || keys.has("arrowleft")) strafe -= 1;
     if (keys.has("d") || keys.has("arrowright")) strafe += 1;
+    const length = Math.hypot(forward, strafe) || 1;
+    forward /= length;
+    strafe /= length;
+    const running = keys.has("shift");
+    const maxSpeed = running ? 4.8 : 2.5;
     const sin = Math.sin(yaw.current);
     const cos = Math.cos(yaw.current);
-    const dx = (sin * forward + cos * strafe) * speed * dt;
-    const dz = (cos * forward - sin * strafe) * speed * dt;
-    const nextX = pos.current.x + dx;
-    const nextZ = pos.current.z + dz;
+    const wishX = (sin * forward + cos * strafe) * maxSpeed;
+    const wishZ = (cos * forward - sin * strafe) * maxSpeed;
+    const blend = 1 - Math.exp(-step * 10);
+    vel.current.x += (wishX - vel.current.x) * blend;
+    vel.current.z += (wishZ - vel.current.z) * blend;
+    const nextX = pos.current.x + vel.current.x * step;
+    const nextZ = pos.current.z + vel.current.z * step;
     if (!blocked(nextX, pos.current.z)) pos.current.x = nextX;
+    else vel.current.x = 0;
     if (!blocked(pos.current.x, nextZ)) pos.current.z = nextZ;
-    pos.current.y = 1.55;
+    else vel.current.z = 0;
+    pos.current.y = 1.6;
     camera.position.copy(pos.current);
     camera.lookAt(
       pos.current.x + Math.sin(yaw.current) * Math.cos(pitch.current),
       pos.current.y + Math.sin(pitch.current),
       pos.current.z + Math.cos(yaw.current) * Math.cos(pitch.current),
     );
+
+    let nearest: string | null = null;
+    let best = 2.3;
+    for (const agent of useQgStore.getState().agents) {
+      const runtime = getRuntime(agent.id);
+      if (!runtime?.visible) continue;
+      const dist = Math.hypot(runtime.x - pos.current.x, runtime.z - pos.current.z);
+      if (dist < best) {
+        best = dist;
+        nearest = agent.id;
+      }
+    }
+    useQgStore.getState().setWalkNearby(nearest);
   });
 
   return null;

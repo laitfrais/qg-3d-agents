@@ -113,6 +113,8 @@ type QgState = {
   setVoiceLive: (listening: boolean, transcript: string) => void;
   sendVoice: (transcript: string) => Promise<void>;
   markVoiceSpoken: (key: string, value: string) => void;
+  walkNearbyId: string | null;
+  setWalkNearby: (id: string | null) => void;
 };
 
 function loadReads(): Record<string, string> {
@@ -186,6 +188,7 @@ export const useQgStore = create<QgState>((set, get) => ({
   spokenKeys: {},
   voicePrimed: false,
   voiceWorldPrimed: false,
+  walkNearbyId: null,
 
   hydrate: () => {
     initOfficeSim();
@@ -507,6 +510,9 @@ export const useQgStore = create<QgState>((set, get) => ({
     }),
 
   markVoiceSpoken: (key, value) => set({ spokenKeys: { ...get().spokenKeys, [key]: value } }),
+  setWalkNearby: (id) => {
+    if (get().walkNearbyId !== id) set({ walkNearbyId: id });
+  },
 
   sendVoice: async (transcript) => {
     const text = transcript.trim();
