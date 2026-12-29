@@ -1,7 +1,7 @@
 import { SEED_WORLD } from "@/lib/seed-world";
 import { ingestKeyAuthorized } from "@/lib/server/auth";
 import { getServiceClient, worldId } from "@/lib/server/supabase";
-import { deliverWebhook, webhookUrlAllowed } from "@/lib/server/webhook";
+import { deliverWebhook, webhookTargetSafe } from "@/lib/server/webhook";
 import { peerSendSchema } from "@/lib/types";
 
 type DirectoryAgent = {
@@ -111,7 +111,7 @@ export async function POST(request: Request) {
   }
 
   const fallback = process.env.WEBHOOK_FALLBACK_URL?.trim() ?? "";
-  if (fallback && webhookUrlAllowed(fallback)) {
+  if (fallback && (await webhookTargetSafe(fallback))) {
     const result = await deliverWebhook(fallback, {
       agent_id: target.id,
       message: parsed.data.content,

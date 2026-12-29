@@ -1,13 +1,13 @@
 import { ingestKeyAuthorized } from "@/lib/server/auth";
 import { getServiceClient, worldId } from "@/lib/server/supabase";
-import { webhookUrlAllowed } from "@/lib/server/webhook";
+import { webhookTargetSafe } from "@/lib/server/webhook";
 
 export async function POST(request: Request) {
   if (!ingestKeyAuthorized(request)) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
   const body = (await request.json().catch(() => null)) as { agent_id?: string; url?: string } | null;
-  if (!body?.agent_id || !body.url || !webhookUrlAllowed(body.url)) {
+  if (!body?.agent_id || !body.url || !(await webhookTargetSafe(body.url))) {
     return Response.json({ error: "payload_invalide" }, { status: 400 });
   }
   const supabase = getServiceClient();

@@ -2,7 +2,7 @@ import { requireIdentity } from "../../../../../cursor/identity";
 import { chatSendSchema } from "@/lib/types";
 import { ingestKeyAuthorized } from "@/lib/server/auth";
 import { getServiceClient, worldId } from "@/lib/server/supabase";
-import { deliverWebhook, webhookUrlAllowed } from "@/lib/server/webhook";
+import { deliverWebhook, webhookTargetSafe } from "@/lib/server/webhook";
 
 const lastSent = new Map<string, number>();
 
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
     if (data?.url) webhook = String(data.url);
   }
 
-  if (!webhook || !webhookUrlAllowed(webhook)) {
+  if (!webhook || !(await webhookTargetSafe(webhook))) {
     return Response.json({ ok: true, delivered: false, messageId: ingestBody.id ?? null });
   }
 
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
   }
   if (direct !== "ok") {
     const fallback = process.env.WEBHOOK_FALLBACK_URL?.trim() ?? "";
-    if (fallback && fallback !== webhook && webhookUrlAllowed(fallback)) {
+    if (fallback && fallback !== webhook && (await webhookTargetSafe(fallback))) {
       const relay = await deliverWebhook(fallback, payload);
       return Response.json({ ok: true, delivered: relay === "ok", fallback: true });
     }

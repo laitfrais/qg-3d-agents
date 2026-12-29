@@ -13,7 +13,12 @@ const SCOPES: Record<string, string> = {
   upload_peer_file: "chat.message",
   prepare_peer_upload: "chat.message",
   sign_peer_file: "chat.message",
+  "live.upsert": "metric.point",
 };
+
+const SAFE_ID = /^[a-zA-Z0-9._:-]{1,128}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SAFE_KEY = /^[a-zA-Z0-9._:-]{1,64}$/;
 
 async function sha256Hex(value: string): Promise<string> {
   const data = new TextEncoder().encode(value);
@@ -83,17 +88,28 @@ Deno.serve(async (request) => {
 
   async function resolveAgent(): Promise<{ id: string } | null> {
     if (typeof body.agent_id === "string") {
+      const agentId = body.agent_id.trim();
+      if (!SAFE_ID.test(agentId)) return null;
+      if (UUID.test(agentId)) {
+        const { data } = await supabase
+          .from("agents")
+          .select("id")
+          .eq("world_id", worldId)
+          .eq("id", agentId)
+          .maybeSingle();
+        if (data) return data;
+      }
       const { data } = await supabase
         .from("agents")
         .select("id")
         .eq("world_id", worldId)
-        .or(`id.eq.${body.agent_id},external_id.eq.${body.agent_id}`)
+        .eq("external_id", agentId)
         .maybeSingle();
       if (data) return data;
     }
-    const provider = typeof body.provider === "string" ? body.provider : null;
-    const externalId = typeof body.external_id === "string" ? body.external_id : null;
-    if (!provider || !externalId) return null;
+    const provider = typeof body.provider === "string" ? body.provider.trim() : null;
+    const externalId = typeof body.external_id === "string" ? body.external_id.trim() : null;
+    if (!provider || !externalId || !SAFE_ID.test(provider) || !SAFE_ID.test(externalId)) return null;
     const { data } = await supabase
       .from("agents")
       .select("id")
@@ -142,8 +158,25 @@ Deno.serve(async (request) => {
     return json({ ok: true });
   }
 
+  if (action === "live.upsert" || body.type === "live.upsert") {
+    const key = String(body.key ?? "");
+    if (!SAFE_KEY.test(key)) return json({ error: "cle_invalide" }, 400);
+    const payload = body.payload && typeof body.payload === "object" && !Array.isArray(body.payload)
+      ? body.payload
+      : {};
+    const { error } = await supabase.from("live_data").upsert({
+      world_id: worldId,
+      key,
+      payload,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) return json({ error: "write_failed" }, 500);
+    return json({ ok: true });
+  }
+
   if (action === "metric.point" || body.type === "metric.point") {
     const metricKey = String(body.metric_key ?? "");
+    if (!SAFE_KEY.test(metricKey)) return json({ error: "metric_inconnue" }, 404);
     const { data: metric } = await supabase
       .from("metrics")
       .select("id")

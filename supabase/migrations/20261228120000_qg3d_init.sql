@@ -129,6 +129,12 @@ create table if not exists public.agent_webhooks (
   primary key (world_id, agent_id)
 );
 
+-- Monde unique exposé au navigateur. Une seule ligne.
+create table if not exists public.qg_app (
+  id boolean primary key default true check (id),
+  world_id uuid not null references public.worlds(id) on delete cascade
+);
+
 alter table public.worlds enable row level security;
 alter table public.world_layouts enable row level security;
 alter table public.agents enable row level security;
@@ -141,18 +147,32 @@ alter table public.metric_points enable row level security;
 alter table public.live_data enable row level security;
 alter table public.ingest_keys enable row level security;
 alter table public.agent_webhooks enable row level security;
+alter table public.qg_app enable row level security;
 
-create policy worlds_read on public.worlds for select to anon, authenticated using (true);
-create policy layouts_read on public.world_layouts for select to anon, authenticated using (true);
-create policy agents_read on public.agents for select to anon, authenticated using (active = true);
-create policy agent_state_read on public.agent_state for select to anon, authenticated using (true);
-create policy messages_read on public.agent_messages for select to anon, authenticated using (true);
-create policy screens_read on public.screens for select to anon, authenticated using (true);
-create policy metrics_read on public.metrics for select to anon, authenticated using (true);
-create policy metric_points_read on public.metric_points for select to anon, authenticated using (true);
-create policy live_data_read on public.live_data for select to anon, authenticated using (true);
+create or replace function public.qg_current_world()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select world_id from public.qg_app where id = true
+$$;
 
--- events, ingest_keys et agent_webhooks : aucune politique de lecture navigateur.
+revoke all on function public.qg_current_world() from public;
+grant execute on function public.qg_current_world() to anon, authenticated, service_role;
+
+create policy worlds_read on public.worlds for select to anon, authenticated using (id = public.qg_current_world());
+create policy layouts_read on public.world_layouts for select to anon, authenticated using (world_id = public.qg_current_world());
+create policy agents_read on public.agents for select to anon, authenticated using (active = true and world_id = public.qg_current_world());
+create policy agent_state_read on public.agent_state for select to anon, authenticated using (world_id = public.qg_current_world());
+create policy messages_read on public.agent_messages for select to anon, authenticated using (world_id = public.qg_current_world());
+create policy screens_read on public.screens for select to anon, authenticated using (world_id = public.qg_current_world());
+create policy metrics_read on public.metrics for select to anon, authenticated using (world_id = public.qg_current_world());
+create policy metric_points_read on public.metric_points for select to anon, authenticated using (world_id = public.qg_current_world());
+create policy live_data_read on public.live_data for select to anon, authenticated using (world_id = public.qg_current_world());
+
+-- events, ingest_keys, agent_webhooks et qg_app : aucune politique de lecture navigateur.
 
 create or replace function public.qg_live_upsert(
   p_world_id uuid,
@@ -185,7 +205,8 @@ end;
 $$;
 
 revoke all on function public.qg_live_upsert(uuid, text, jsonb, text) from public;
-grant execute on function public.qg_live_upsert(uuid, text, jsonb, text) to anon, authenticated, service_role;
+revoke all on function public.qg_live_upsert(uuid, text, jsonb, text) from anon, authenticated;
+grant execute on function public.qg_live_upsert(uuid, text, jsonb, text) to service_role;
 
 create or replace function public.qg_work_time(p_world_id uuid)
 returns table(agent_id uuid, working_seconds bigint)

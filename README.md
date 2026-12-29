@@ -22,12 +22,14 @@ npm run test:nav
 ## Brancher Supabase
 
 1. Créer un projet Supabase.
-2. Appliquer `supabase/migrations/20261228120000_qg3d_init.sql`.
+2. Appliquer les fichiers de `supabase/migrations/` dans l'ordre des noms.
 3. Créer le bucket public `chat-images` (10 Mo, PNG/JPEG/WebP/GIF) et le bucket privé `peer-files` (25 Mo, URL signées 72 h).
 4. Déployer la fonction : `supabase functions deploy ingest`.
-5. Insérer un monde, les agents du seed, leurs états initiaux, puis une clé d'ingestion :
+5. Insérer un monde, le déclarer comme monde publié, les agents du seed, leurs états initiaux, puis une clé d'ingestion :
 
 ```sql
+insert into qg_app (world_id) values ('<world-id>');
+
 insert into ingest_keys (world_id, key_hash, scopes)
 values (
   '<world-id>',
@@ -47,7 +49,7 @@ values (
 | `INGEST_URL` | URL de la fonction `ingest` |
 | `INGEST_KEY` | Clé d'ingestion en clair, côté serveur uniquement |
 | `WEBHOOK_FALLBACK_URL` | Webhook de repli |
-| `WEBHOOK_SIGNING_SECRET` | Secret HMAC des webhooks sortants |
+| `WEBHOOK_SIGNING_SECRET` | Secret HMAC obligatoire des webhooks sortants |
 
 La liste des agents affichés vient du seed. Un agent seulement présent en base n'apparaît pas dans la scène. Le layout distant n'est adopté que s'il couvre les bureaux et zones du seed.
 
