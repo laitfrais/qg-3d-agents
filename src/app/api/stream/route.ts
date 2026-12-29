@@ -1,0 +1,75 @@
+import { requireIdentity } from "../../../../cursor/identity";
+import { getServiceClient, resolveWorldId, supabaseConfigured } from "@/lib/server/supabase";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
+  const identity = await requireIdentity(request);
+  if (identity instanceof Response) return identity;
+
+  if (!supabaseConfigured()) {
+    return Response.json({ error: "demo" }, { status: 409 });
+  }
+  const supabase = getServiceClient();
+  if (!supabase) return Response.json({ error: "supabase_indisponible" }, { status: 503 });
+  const worldId = await resolveWorldId(supabase);
+  if (!worldId) return Response.json({ error: "monde_introuvable" }, { status: 503 });
+
+  const encoder = new TextEncoder();
+  let closed = false;
+  const stream = new ReadableStream({
+    start(controller) {
+      const send = (event: string, data: unknown) => {
+        if (closed) return;
+        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      };
+      send("ready", { worldId });
+
+      const channel = supabase
+        .channel(`qg-server-${worldId}`)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "agent_state", filter: `world_id=eq.${worldId}` },
+          (payload) => send("state", payload.new ?? {}),
+        )
+        .on(
+          "postgres_changes",
+          { event: "INSERT", schema: "public", table: "agent_messages", filter: `world_id=eq.${worldId}` },
+          (payload) => send("message", payload.new ?? {}),
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "agent_validations", filter: `world_id=eq.${worldId}` },
+          () => send("refresh", { reason: "validation" }),
+        )
+        .on(
+          "postgres_changes",
+          { event: "INSERT", schema: "public", table: "events", filter: `world_id=eq.${worldId}` },
+          () => send("refresh", { reason: "event" }),
+        )
+        .subscribe();
+
+      const heartbeat = setInterval(() => send("ping", { t: Date.now() }), 15000);
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(heartbeat);
+        void supabase.removeChannel(channel);
+        try {
+          controller.close();
+        } catch {
+          // The client may already have dropped the stream.
+        }
+      };
+      request.signal.addEventListener("abort", close);
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "content-type": "text/event-stream",
+      "cache-control": "private, no-store",
+      connection: "keep-alive",
+    },
+  });
+}

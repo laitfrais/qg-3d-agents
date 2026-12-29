@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { AgentAvatar } from "./AgentAvatar";
+import { agentDisplayName, isStale } from "@/lib/display";
 import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus } from "@/lib/status";
 import { useQgStore } from "@/lib/store";
 
@@ -18,6 +20,7 @@ export function AgentDrawer() {
   const selectAgent = useQgStore((state) => state.selectAgent);
   const sendLocalChat = useQgStore((state) => state.sendLocalChat);
   const demoMode = useQgStore((state) => state.demoMode);
+  const staleHours = useQgStore((state) => state.staleHours);
   const [draft, setDraft] = useState("");
   const [viewer, setViewer] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -64,20 +67,31 @@ export function AgentDrawer() {
   }
 
   return (
-    <aside className="pointer-events-auto absolute bottom-3 right-3 top-16 z-20 flex w-[min(420px,calc(100%-1.5rem))] flex-col rounded-xl border border-[#2a3a55] bg-[#121a2b] shadow-xl">
+    <aside className="pointer-events-auto absolute bottom-3 right-3 top-32 z-30 flex w-[min(420px,calc(100%-1.5rem))] flex-col rounded-xl border border-[#2a3a55] bg-[#121a2b] shadow-xl">
       <header className="flex items-start justify-between gap-3 border-b border-[#2a3a55] px-4 py-3">
-        <div>
-          <h2 className="text-base font-semibold">{agent.name}</h2>
-          <p className="text-xs text-[#93a4bd]">{agent.roleLabel}</p>
-          <p className="mt-1 text-sm" style={{ color: STATUS_COLOR[status] }}>
-            {STATUS_LABEL[status]}
-          </p>
+        <div className="flex items-start gap-3">
+          <AgentAvatar agent={agent} size={40} />
+          <div>
+            <h2 className="text-base font-semibold">{agentDisplayName(agent)}</h2>
+            <p className="text-xs text-[#93a4bd]">{agent.roleLabel}</p>
+            <p className="mt-1 text-sm" style={{ color: STATUS_COLOR[status] }}>
+              {STATUS_LABEL[status]}
+              {!demoMode && isStale(live?.observedAt, staleHours) ? " · Silencieux" : ""}
+            </p>
+          </div>
         </div>
         <button className="text-sm text-[#93a4bd]" onClick={() => selectAgent(null)}>
           Fermer
         </button>
       </header>
-      <p className="border-b border-[#2a3a55] px-4 py-2 text-sm text-[#c5d2e6]">{live?.summary}</p>
+      <div className="border-b border-[#2a3a55] px-4 py-2 text-sm text-[#c5d2e6]">
+        <p>{live?.summary || "Aucun résumé."}</p>
+        {live?.link ? (
+          <a className="mt-1 block truncate text-xs text-[#5b8cff]" href={live.link} target="_blank" rel="noreferrer">
+            {live.link}
+          </a>
+        ) : null}
+      </div>
       <div className="qg-scroll flex-1 space-y-3 overflow-y-auto px-4 py-3">
         {messages.length === 0 ? (
           <p className="text-sm text-[#93a4bd]">Aucun message pour le moment.</p>

@@ -1,7 +1,7 @@
 import { requireIdentity } from "../../../../../cursor/identity";
 import { chatSendSchema } from "@/lib/types";
 import { ingestKeyAuthorized } from "@/lib/server/auth";
-import { getServiceClient, worldId } from "@/lib/server/supabase";
+import { getServiceClient, resolveWorldId } from "@/lib/server/supabase";
 import { deliverWebhook, webhookTargetSafe } from "@/lib/server/webhook";
 
 const lastSent = new Map<string, number>();
@@ -26,55 +26,49 @@ export async function POST(request: Request) {
   }
   lastSent.set(agentId, now);
 
-  const ingestUrl = process.env.INGEST_URL?.trim();
-  const ingestKey = process.env.INGEST_KEY?.trim();
-  if (!ingestUrl || !ingestKey) {
+  const supabase = getServiceClient();
+  if (!supabase) {
     return Response.json({ ok: true, demo: true, delivered: false });
   }
+  const resolvedWorld = await resolveWorldId(supabase);
+  if (!resolvedWorld) {
+    return Response.json({ error: "monde_introuvable" }, { status: 503 });
+  }
 
-  const ingestResponse = await fetch(ingestUrl, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${ingestKey}`,
-    },
-    body: JSON.stringify({
-      type: "chat.message",
-      action: "chat_user",
+  const { data: inserted, error: insertError } = await supabase
+    .from("agent_messages")
+    .insert({
+      world_id: resolvedWorld,
       agent_id: agentId,
       role: "user",
       content,
-      attachments: attachments ?? [],
       source: "qg3d",
-      status: "working",
-    }),
-  });
-  const ingestBody = (await ingestResponse.json().catch(() => ({}))) as { id?: string };
-  if (!ingestResponse.ok) {
-    return Response.json({ error: "ingest_failed" }, { status: 502 });
+      attachments: attachments ?? [],
+    })
+    .select("id")
+    .single();
+  if (insertError) {
+    return Response.json({ error: "write_failed" }, { status: 500 });
   }
 
-  const supabase = getServiceClient();
   let webhook = process.env.WEBHOOK_FALLBACK_URL?.trim() ?? "";
-  if (supabase && worldId()) {
-    const { data } = await supabase
-      .from("agent_webhooks")
-      .select("url")
-      .eq("world_id", worldId())
-      .eq("agent_id", agentId)
-      .maybeSingle();
-    if (data?.url) webhook = String(data.url);
-  }
+  const { data } = await supabase
+    .from("agent_webhooks")
+    .select("url")
+    .eq("world_id", resolvedWorld)
+    .eq("agent_id", agentId)
+    .maybeSingle();
+  if (data?.url) webhook = String(data.url);
 
   if (!webhook || !(await webhookTargetSafe(webhook))) {
-    return Response.json({ ok: true, delivered: false, messageId: ingestBody.id ?? null });
+    return Response.json({ ok: true, delivered: false, messageId: inserted?.id ?? null });
   }
 
   const payload = {
     agent_id: agentId,
     message: content,
     images: attachments ?? [],
-    message_id: ingestBody.id ?? null,
+    message_id: inserted?.id ?? null,
     reply_command: "chat-reply",
   };
   const direct = await deliverWebhook(webhook, payload);

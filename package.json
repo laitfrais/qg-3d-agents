@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start --hostname 0.0.0.0",
     "lint": "eslint",
-    "test:nav": "npx --yes tsx scripts/test-nav.ts"
+    "test:nav": "npx --yes tsx scripts/test-nav.ts",
+    "test:ingest": "npx --yes tsx scripts/test-ingest.ts",
+    "test": "npm run test:nav && npm run test:ingest"
   },
   "dependencies": {
     "@react-three/drei": "10.7.9",

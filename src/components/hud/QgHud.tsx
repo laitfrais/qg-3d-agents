@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import { ZONE_LABELS } from "@/lib/building-plan";
 import { getContact, getMeeting } from "@/lib/office-sim";
+import { AgentAvatar } from "./AgentAvatar";
+import { agentDisplayName, isStale } from "@/lib/display";
 import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus } from "@/lib/status";
 import { useQgStore } from "@/lib/store";
 import type { DisplayStatus } from "@/lib/types";
@@ -28,6 +30,10 @@ export function QgHud() {
   const selected = useQgStore((state) => state.selectedAgentId);
   const cameraMode = useQgStore((state) => state.cameraMode);
   const demoMode = useQgStore((state) => state.demoMode);
+  const loadError = useQgStore((state) => state.loadError);
+  const staleHours = useQgStore((state) => state.staleHours);
+  const events = useQgStore((state) => state.events);
+  const validations = useQgStore((state) => state.validations);
   const paletteOpen = useQgStore((state) => state.paletteOpen);
   const actionsOpen = useQgStore((state) => state.actionsOpen);
   const demoOpen = useQgStore((state) => state.demoOpen);
@@ -97,18 +103,18 @@ export function QgHud() {
     return next;
   }, [agents, now, states]);
 
-  const waiting = agents.filter((agent) => states[agent.id]?.status === "needs_input");
-  const active = agents.filter((agent) => {
-    const status = states[agent.id]?.status;
-    return status === "working" || status === "needs_input";
-  });
+  const waitingIds = new Set(
+    validations.length > 0
+      ? validations.map((item) => item.agentId)
+      : agents.filter((agent) => states[agent.id]?.status === "needs_input").map((agent) => agent.id),
+  );
+  const waiting = agents.filter((agent) => waitingIds.has(agent.id));
   const meeting = getMeeting();
   const contact = getContact();
   void bannerTick;
 
   const paletteItems = agents
-    .filter((agent) => agent.name.toLowerCase().includes(query.toLowerCase()))
-    .slice(0, 8);
+    .filter((agent) => agentDisplayName(agent).toLowerCase().includes(query.toLowerCase()));
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 text-[#e8eef8]">
@@ -116,7 +122,7 @@ export function QgHud() {
         <div className="mr-2">
           <div className="text-sm font-semibold">QG 3D des agents IA</div>
           <div className="text-[11px] text-[#93a4bd]">
-            {demoMode ? "Mode démo local" : "Connecté"} · {now ? new Date(now).toLocaleTimeString("fr-FR") : "--:--:--"}
+            {demoMode ? "Mode démo local" : loadError ? "Lecture impossible" : "Temps réel"} · {now ? new Date(now).toLocaleTimeString("fr-FR") : "--:--:--"}
           </div>
         </div>
         {ORDER.map((status) => (
@@ -144,12 +150,25 @@ export function QgHud() {
             <Activity className="mr-1 inline h-3.5 w-3.5" />
             Actions
           </button>
-          <button className="rounded-lg border border-[#2a3a55] px-2 py-1 text-xs" onClick={() => setDemoOpen(!demoOpen)}>
-            <Monitor className="mr-1 inline h-3.5 w-3.5" />
-            Démo
-          </button>
+          {demoMode ? (
+            <button className="rounded-lg border border-[#2a3a55] px-2 py-1 text-xs" onClick={() => setDemoOpen(!demoOpen)}>
+              <Monitor className="mr-1 inline h-3.5 w-3.5" />
+              Démo
+            </button>
+          ) : null}
         </div>
       </header>
+
+      {demoMode ? (
+        <div className="pointer-events-auto absolute left-3 right-3 top-[4.6rem] z-20 rounded-lg border border-[#f0b429] bg-[#121a2b] px-4 py-2 text-sm text-[#f0b429]">
+          Mode démo : aucune clé serveur Supabase. Les statuts affichés sont des exemples locaux, pas l&apos;équipe en production.
+        </div>
+      ) : null}
+      {loadError ? (
+        <div className="pointer-events-auto absolute left-3 right-3 top-[4.6rem] z-20 rounded-lg border border-[#f07178] bg-[#121a2b] px-4 py-2 text-sm text-[#f07178]">
+          Impossible de lire les statuts. Vérifier la clé serveur, les migrations et l&apos;Edge Function.
+        </div>
+      ) : null}
 
       {meeting.active ? (
         <div className="pointer-events-auto absolute left-1/2 top-20 -translate-x-1/2 rounded-lg border border-[#5b8cff] bg-[#121a2b] px-4 py-2 text-sm">
@@ -162,7 +181,7 @@ export function QgHud() {
         </div>
       ) : null}
 
-      <aside className="pointer-events-auto absolute left-3 top-24 w-64 rounded-xl border border-[#2a3a55] bg-[#121a2b] p-3">
+      <aside className="pointer-events-auto absolute left-3 top-32 w-64 rounded-xl border border-[#2a3a55] bg-[#121a2b] p-3">
         <div className="mb-2 flex items-center gap-2 text-sm font-medium">
           <MessageSquare className="h-4 w-4" />
           Attend ta validation
@@ -175,8 +194,13 @@ export function QgHud() {
               className="block w-full rounded-lg bg-[#182338] px-2 py-1.5 text-left text-xs"
               onClick={() => selectAgent(agent.id)}
             >
-              <div className="font-medium">{agent.name}</div>
-              <div className="text-[#f0b429]">{states[agent.id]?.summary}</div>
+              <div className="flex items-center gap-2">
+                <AgentAvatar agent={agent} size={22} />
+                <div className="font-medium">{agentDisplayName(agent)}</div>
+              </div>
+              <div className="text-[#f0b429]">
+                {validations.find((item) => item.agentId === agent.id)?.summary || states[agent.id]?.summary}
+              </div>
             </button>
           ))}
         </div>
@@ -184,19 +208,27 @@ export function QgHud() {
 
       <div className="pointer-events-auto absolute bottom-3 left-3 right-3 flex gap-2 overflow-x-auto rounded-xl border border-[#2a3a55] bg-[#121a2b] p-2">
         <Users className="mt-2 h-4 w-4 shrink-0 text-[#93a4bd]" />
-        {active.map((agent) => (
-          <button
-            key={agent.id}
-            onClick={() => selectAgent(agent.id)}
-            className={`shrink-0 rounded-lg px-2 py-1 text-left text-xs ${selected === agent.id ? "bg-[#1d3358]" : "bg-[#182338]"}`}
-          >
-            <div>{agent.name}</div>
-            <div style={{ color: STATUS_COLOR[(states[agent.id]?.status as DisplayStatus) ?? "working"] }}>
-              {STATUS_LABEL[(states[agent.id]?.status as DisplayStatus) ?? "working"]}
-              {unread[agent.id] ? ` · ${unread[agent.id]}` : ""}
-            </div>
-          </button>
-        ))}
+        {agents.map((agent) => {
+          const live = states[agent.id];
+          const status = live ? effectiveLiveStatus(live.status, live.observedAt, now) : "absent";
+          const stale = !demoMode && isStale(live?.observedAt, staleHours, now);
+          return (
+            <button
+              key={agent.id}
+              onClick={() => selectAgent(agent.id)}
+              className={`shrink-0 rounded-lg px-2 py-1 text-left text-xs ${selected === agent.id ? "bg-[#1d3358]" : "bg-[#182338]"} ${stale ? "opacity-50" : ""}`}
+            >
+              <div className="flex items-center gap-1.5">
+                <AgentAvatar agent={agent} size={18} />
+                <span>{agentDisplayName(agent)}</span>
+              </div>
+              <div style={{ color: STATUS_COLOR[status] }}>
+                {stale ? "Silencieux" : STATUS_LABEL[status]}
+                {unread[agent.id] ? ` · ${unread[agent.id]}` : ""}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {actionsOpen ? (
@@ -216,10 +248,32 @@ export function QgHud() {
         </div>
       ) : null}
 
-      {demoOpen ? <DemoPanel /> : null}
+      {demoOpen && demoMode ? <DemoPanel /> : null}
+
+      {!demoMode ? (
+        <aside className="pointer-events-auto absolute right-3 top-24 w-64 rounded-xl border border-[#2a3a55] bg-[#121a2b] p-3">
+          <div className="mb-2 text-sm font-medium">Fil d&apos;activité</div>
+          {events.length === 0 ? <p className="text-xs text-[#93a4bd]">Aucun événement pour le moment.</p> : null}
+          <div className="qg-scroll max-h-64 space-y-1 overflow-y-auto">
+            {events.slice(0, 12).map((event) => {
+              const agent = agents.find((item) => item.id === event.agentId);
+              return (
+                <button
+                  key={event.id}
+                  className="block w-full rounded-lg bg-[#182338] px-2 py-1.5 text-left text-xs"
+                  onClick={() => event.agentId && selectAgent(event.agentId)}
+                >
+                  <div className="font-medium">{agent ? agentDisplayName(agent) : "QG"}</div>
+                  <div className="text-[#93a4bd]">{event.summary || event.kind}</div>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+      ) : null}
 
       {paletteOpen ? (
-        <div className="pointer-events-auto absolute inset-0 z-40 flex items-start justify-center bg-black/40 pt-28">
+        <div className="pointer-events-auto absolute inset-0 z-40 flex items-start justify-center bg-black/40 pt-36">
           <div className="w-full max-w-lg rounded-xl border border-[#2a3a55] bg-[#121a2b] p-3">
             <input
               autoFocus
@@ -237,7 +291,10 @@ export function QgHud() {
                   setPaletteOpen(false);
                 }}
               >
-                {agent.name} · {agent.roleLabel}
+                <span className="flex items-center gap-2">
+                  <AgentAvatar agent={agent} size={22} />
+                  {agentDisplayName(agent)}
+                </span>
               </button>
             ))}
           </div>
@@ -275,7 +332,7 @@ function DemoPanel() {
       >
         {agents.map((agent) => (
           <option key={agent.id} value={agent.id}>
-            {agent.name}
+            {agentDisplayName(agent)}
           </option>
         ))}
       </select>

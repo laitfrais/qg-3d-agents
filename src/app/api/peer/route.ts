@@ -1,6 +1,6 @@
 import { SEED_WORLD } from "@/lib/seed-world";
 import { ingestKeyAuthorized } from "@/lib/server/auth";
-import { getServiceClient, worldId } from "@/lib/server/supabase";
+import { getServiceClient, resolveWorldId } from "@/lib/server/supabase";
 import { deliverWebhook, webhookTargetSafe } from "@/lib/server/webhook";
 import { peerSendSchema } from "@/lib/types";
 
@@ -35,7 +35,8 @@ function resolveAgent(query: string, agents: DirectoryAgent[]): DirectoryAgent |
 
 async function directory(): Promise<DirectoryAgent[]> {
   const supabase = getServiceClient();
-  if (!supabase || !worldId()) {
+  const resolvedWorld = supabase ? await resolveWorldId(supabase) : "";
+  if (!supabase || !resolvedWorld) {
     return SEED_WORLD.agents.map((agent) => ({
       id: agent.id,
       name: agent.name,
@@ -44,9 +45,9 @@ async function directory(): Promise<DirectoryAgent[]> {
       webhook: false,
     }));
   }
-  const { data: agents } = await supabase.from("agents").select("id,name,zone_id,external_id").eq("world_id", worldId());
-  const { data: states } = await supabase.from("agent_state").select("agent_id,status").eq("world_id", worldId());
-  const { data: hooks } = await supabase.from("agent_webhooks").select("agent_id").eq("world_id", worldId());
+  const { data: agents } = await supabase.from("agents").select("id,name,zone_id,external_id").eq("world_id", resolvedWorld);
+  const { data: states } = await supabase.from("agent_state").select("agent_id,status").eq("world_id", resolvedWorld);
+  const { data: hooks } = await supabase.from("agent_webhooks").select("agent_id").eq("world_id", resolvedWorld);
   const hookSet = new Set((hooks ?? []).map((row) => String(row.agent_id)));
   return (agents ?? []).map((agent) => ({
     id: String(agent.external_id ?? agent.id),
@@ -78,27 +79,28 @@ export async function POST(request: Request) {
   if (target === "ambiguous") return Response.json({ error: "destinataire_ambigu" }, { status: 409 });
   if (!target) return Response.json({ error: "destinataire_inconnu" }, { status: 404 });
 
-  const ingestUrl = process.env.INGEST_URL?.trim();
-  const ingestKey = process.env.INGEST_KEY?.trim();
-  if (ingestUrl && ingestKey) {
-    await fetch(ingestUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${ingestKey}` },
-      body: JSON.stringify({
-        type: "chat.message",
-        agent_id: target.id,
+  const supabase = getServiceClient();
+  const resolvedWorld = supabase ? await resolveWorldId(supabase) : "";
+  if (supabase && resolvedWorld) {
+    const { data: rows } = await supabase
+      .from("agents")
+      .select("id, external_id")
+      .eq("world_id", resolvedWorld)
+      .in("external_id", [target.id, parsed.data.from]);
+    const idOf = (externalId: string) =>
+      String(rows?.find((row) => row.external_id === externalId)?.id ?? externalId);
+    await supabase.from("agent_messages").insert([
+      {
+        world_id: resolvedWorld,
+        agent_id: idOf(target.id),
         role: "user",
         content: parsed.data.content,
         source: "qg3d-peer",
-        from: parsed.data.from,
-      }),
-    });
-    await fetch(ingestUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${ingestKey}` },
-      body: JSON.stringify({
-        type: "chat.message",
-        agent_id: parsed.data.from,
+        attachments: [],
+      },
+      {
+        world_id: resolvedWorld,
+        agent_id: idOf(parsed.data.from),
         role: "assistant",
         content: `[peer_contact] ${JSON.stringify({
           from: parsed.data.from,
@@ -106,8 +108,9 @@ export async function POST(request: Request) {
           summary: parsed.data.content.slice(0, 140),
         })}`,
         source: "qg3d-peer",
-      }),
-    });
+        attachments: [],
+      },
+    ]);
   }
 
   const fallback = process.env.WEBHOOK_FALLBACK_URL?.trim() ?? "";

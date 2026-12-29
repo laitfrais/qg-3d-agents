@@ -1,18 +1,34 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { SUPABASE_PUBLIC } from "@/lib/supabase-public";
+
+export function supabaseUrl(): string {
+  return process.env.SUPABASE_URL?.trim() || SUPABASE_PUBLIC.url;
+}
 
 export function supabaseConfigured(): boolean {
-  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+  return Boolean(supabaseUrl() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
 }
 
 export function getServiceClient(): SupabaseClient | null {
   if (!supabaseConfigured()) return null;
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL as string,
-    process.env.SUPABASE_SERVICE_ROLE_KEY as string,
-    { auth: { persistSession: false } },
-  );
+  return createClient(supabaseUrl(), process.env.SUPABASE_SERVICE_ROLE_KEY as string, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 }
 
-export function worldId(): string {
-  return process.env.NEXT_PUBLIC_WORLD_ID?.trim() || process.env.QG_WORLD_ID?.trim() || "";
+let cachedWorldId = "";
+
+export async function resolveWorldId(client: SupabaseClient): Promise<string> {
+  const explicit = process.env.QG_WORLD_ID?.trim() || process.env.NEXT_PUBLIC_WORLD_ID?.trim() || "";
+  if (explicit) return explicit;
+  if (cachedWorldId) return cachedWorldId;
+  const { data } = await client.from("worlds").select("id").eq("slug", "qg-3d").maybeSingle();
+  cachedWorldId = data?.id ? String(data.id) : "";
+  return cachedWorldId;
+}
+
+export function staleHours(): number {
+  const raw = Number(process.env.QG_STALE_HOURS ?? "4");
+  if (!Number.isFinite(raw) || raw <= 0) return 4;
+  return Math.min(72, raw);
 }

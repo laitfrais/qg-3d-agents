@@ -14,11 +14,13 @@ import {
   startNpcAction,
 } from "./office-sim";
 import type {
+  ActivityEvent,
   AgentRecord,
   AgentStateRecord,
   AgentStatus,
   ChatMessage,
   ScreenRecord,
+  ValidationItem,
   WorldSeed,
 } from "./types";
 
@@ -30,9 +32,13 @@ type QgState = {
   ready: boolean;
   demoMode: boolean;
   remote: boolean;
+  loadError: string | null;
+  staleHours: number;
   agents: AgentRecord[];
   states: Record<string, AgentStateRecord>;
   messages: Record<string, ChatMessage[]>;
+  events: ActivityEvent[];
+  validations: ValidationItem[];
   screens: ScreenRecord[];
   liveData: WorldSeed["liveData"];
   metricHistory: WorldSeed["metricHistory"];
@@ -55,6 +61,17 @@ type QgState = {
   setDemoOpen: (open: boolean) => void;
   markRead: (agentId: string) => void;
   applyRemoteState: (state: AgentStateRecord) => void;
+  applyWorld: (world: {
+    demo: boolean;
+    staleHours: number;
+    agents: AgentRecord[];
+    states: AgentStateRecord[];
+    messages: ChatMessage[];
+    events: ActivityEvent[];
+    validations: ValidationItem[];
+    liveData: WorldSeed["liveData"];
+  }) => void;
+  setLoadError: (error: string | null) => void;
   ingestMessage: (message: ChatMessage, replaySignals: boolean) => void;
   setAgentStatus: (agentId: string, status: AgentStatus, summary?: string) => void;
   sendLocalChat: (agentId: string, content: string) => void;
@@ -101,9 +118,13 @@ export const useQgStore = create<QgState>((set, get) => ({
   ready: false,
   demoMode: true,
   remote: false,
+  loadError: null,
+  staleHours: 4,
   agents: SEED_WORLD.agents,
   states: Object.fromEntries(SEED_WORLD.states.map((state) => [state.agentId, state])),
   messages: groupMessages(SEED_WORLD.messages),
+  events: [],
+  validations: [],
   screens: SEED_WORLD.screens,
   liveData: SEED_WORLD.liveData,
   metricHistory: SEED_WORLD.metricHistory,
@@ -132,10 +153,48 @@ export const useQgStore = create<QgState>((set, get) => ({
     for (const agent of get().agents) {
       unread[agent.id] = countUnread(grouped[agent.id] ?? [], reads[agent.id]);
     }
-    const remote = Boolean(
-      process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-    );
-    set({ ready: true, unread, remote, demoMode: !remote });
+    set({ ready: true, unread });
+  },
+
+  applyWorld: (world) => {
+    const reads = loadReads();
+    const grouped = groupMessages(world.messages);
+    const unread: Record<string, number> = {};
+    for (const agent of world.agents) {
+      unread[agent.id] = countUnread(grouped[agent.id] ?? [], reads[agent.id]);
+    }
+    set({
+      demoMode: world.demo,
+      remote: !world.demo,
+      loadError: world.demo ? null : world.agents.length === 0 ? "aucun_agent" : null,
+      staleHours: world.staleHours,
+      agents: world.agents.length > 0 ? world.agents : get().agents,
+      states: Object.fromEntries(world.states.map((state) => [state.agentId, state])),
+      messages: grouped,
+      events: world.events,
+      validations: world.validations,
+      liveData: world.demo ? world.liveData : world.liveData,
+      metricHistory: world.demo ? SEED_WORLD.metricHistory : {},
+      unread,
+    });
+  },
+
+  setLoadError: (error) => {
+    if (!error) {
+      set({ loadError: null });
+      return;
+    }
+    set({
+      loadError: error,
+      demoMode: false,
+      remote: true,
+      states: {},
+      messages: {},
+      events: [],
+      validations: [],
+      liveData: {},
+      metricHistory: {},
+    });
   },
 
   selectAgent: (id) => {
@@ -197,6 +256,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       summary: summary ?? previous?.summary ?? "",
       reason: status === "needs_input" ? "validation" : "",
       source: "demo",
+      link: previous?.link ?? null,
       observedAt: new Date().toISOString(),
       expiresAt: null,
       seenAt: new Date().toISOString(),

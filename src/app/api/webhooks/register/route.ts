@@ -1,5 +1,5 @@
 import { ingestKeyAuthorized } from "@/lib/server/auth";
-import { getServiceClient, worldId } from "@/lib/server/supabase";
+import { getServiceClient, resolveWorldId } from "@/lib/server/supabase";
 import { webhookTargetSafe } from "@/lib/server/webhook";
 
 export async function POST(request: Request) {
@@ -11,11 +11,12 @@ export async function POST(request: Request) {
     return Response.json({ error: "payload_invalide" }, { status: 400 });
   }
   const supabase = getServiceClient();
-  if (!supabase || !worldId()) {
+  const resolvedWorld = supabase ? await resolveWorldId(supabase) : "";
+  if (!supabase || !resolvedWorld) {
     return Response.json({ ok: true, demo: true });
   }
   const { error } = await supabase.from("agent_webhooks").upsert({
-    world_id: worldId(),
+    world_id: resolvedWorld,
     agent_id: body.agent_id,
     url: body.url,
     updated_at: new Date().toISOString(),

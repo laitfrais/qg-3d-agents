@@ -345,6 +345,12 @@ function decide(runtime: AgentRuntime, nowMs: number, clock: Date) {
     return;
   }
 
+  if (status === "absent" || status === "error") {
+    if (runtime.activity !== "desk" || runtime.pose === "walk") sendToDesk(runtime);
+    runtime.visible = true;
+    return;
+  }
+
   if (status === "on_break") {
     if (runtime.activity !== "coffee") {
       const slot = pickSlot(BREAK_SPOTS.coffee, runtime.id);

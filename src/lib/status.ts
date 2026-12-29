@@ -22,15 +22,17 @@ export const STATUS_COLOR: Record<DisplayStatus, string> = {
   error: "#f07178",
 };
 
-export function normalizeStatus(status: string | null | undefined): LiveStatus {
-  if (status === "idle" || status === "offline") return "waiting_work";
+export function normalizeStatus(status: string | null | undefined): AgentStatus {
+  if (status === "idle") return "waiting_work";
+  if (status === "offline") return "offline";
   if (
     status === "waiting_work" ||
     status === "working" ||
     status === "on_break" ||
     status === "needs_input" ||
     status === "done" ||
-    status === "error"
+    status === "error" ||
+    status === "offline"
   ) {
     return status;
   }
@@ -41,16 +43,17 @@ export function effectiveLiveStatus(
   status: AgentStatus,
   observedAt: string,
   now = Date.now(),
-): LiveStatus {
+): DisplayStatus {
   const normalized = normalizeStatus(status);
+  if (normalized === "offline") return "absent";
   if (normalized === "done") {
     const age = now - new Date(observedAt).getTime();
     if (Number.isFinite(age) && age > 5 * 60 * 1000) return "waiting_work";
   }
+  if (normalized === "idle") return "waiting_work";
   return normalized;
 }
 
-export function isLiveOverride(status: AgentStatus): boolean {
-  const normalized = normalizeStatus(status);
-  return normalized === "working" || normalized === "needs_input";
+export function isLiveOverride(status: AgentStatus | DisplayStatus): boolean {
+  return status === "working" || status === "needs_input";
 }

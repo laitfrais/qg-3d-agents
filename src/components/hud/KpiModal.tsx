@@ -26,9 +26,13 @@ export function KpiModal() {
             Fermer
           </button>
         </div>
-        <pre className="qg-scroll mb-3 max-h-40 overflow-auto rounded-lg bg-[#0b1220] p-3 text-xs text-[#c5d2e6]">
-          {JSON.stringify(payload, null, 2)}
-        </pre>
+        {Object.keys(payload).length === 0 ? (
+          <p className="mb-3 text-sm text-[#93a4bd]">Aucune donnée pour cet écran.</p>
+        ) : (
+          <pre className="qg-scroll mb-3 max-h-40 overflow-auto rounded-lg bg-[#0b1220] p-3 text-xs text-[#c5d2e6]">
+            {JSON.stringify(payload, null, 2)}
+          </pre>
+        )}
         {screen.kind === "kpi" ? (
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">

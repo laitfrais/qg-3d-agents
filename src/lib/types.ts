@@ -58,6 +58,8 @@ export type AgentRecord = {
   provider: string;
   name: string;
   roleLabel: string;
+  shortRole: string;
+  avatarUrl: string | null;
   zoneId: ZoneId;
   deskSlot: string;
   look: AvatarLook;
@@ -70,6 +72,7 @@ export type AgentStateRecord = {
   summary: string;
   reason: string;
   source: string;
+  link: string | null;
   observedAt: string;
   expiresAt: string | null;
   seenAt: string | null;
@@ -113,6 +116,24 @@ export type MetricPoint = {
 };
 
 export type LivePayload = Record<string, unknown>;
+
+export type ActivityEvent = {
+  id: string;
+  agentId: string | null;
+  kind: string;
+  summary: string;
+  status: string;
+  link: string | null;
+  occurredAt: string;
+};
+
+export type ValidationItem = {
+  id: string;
+  agentId: string;
+  summary: string;
+  link: string | null;
+  createdAt: string;
+};
 
 export type WorldSeed = {
   schemaVersion: 1;

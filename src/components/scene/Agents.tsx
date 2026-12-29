@@ -5,6 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getRuntime, walkPhase } from "@/lib/office-sim";
+import { isStale } from "@/lib/display";
 import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus } from "@/lib/status";
 import { useQgStore } from "@/lib/store";
 import type { AgentRecord, DisplayStatus } from "@/lib/types";
@@ -31,7 +32,10 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
   const selected = useQgStore((state) => state.selectedAgentId === agent.id);
   const aerial = useQgStore((state) => state.cameraMode === "aerial");
   const state = useQgStore((store) => store.states[agent.id]);
+  const staleHours = useQgStore((store) => store.staleHours);
+  const demoMode = useQgStore((store) => store.demoMode);
   const look = agent.look;
+  const stale = !demoMode && isStale(state?.observedAt, staleHours);
   const [shown, setShown] = useState(true);
 
   const display: DisplayStatus = useMemo(() => {
@@ -65,6 +69,7 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
 
   const absent = !getRuntime(agent.id)?.visible;
   const labelStatus: DisplayStatus = absent && display !== "working" && display !== "needs_input" ? "absent" : display;
+  const fade = stale || labelStatus === "absent" ? "#6b7280" : null;
 
   return (
     <group
@@ -88,19 +93,19 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
       <group ref={leftLeg} position={[-0.1, 0.72, 0]}>
         <mesh position={[0, -0.32, 0]} castShadow>
           <boxGeometry args={[0.14, 0.64, 0.16]} />
-          <meshStandardMaterial color={look.pants} />
+          <meshStandardMaterial color={fade ?? look.pants} />
         </mesh>
       </group>
       <group ref={rightLeg} position={[0.1, 0.72, 0]}>
         <mesh position={[0, -0.32, 0]} castShadow>
           <boxGeometry args={[0.14, 0.64, 0.16]} />
-          <meshStandardMaterial color={look.pants} />
+          <meshStandardMaterial color={fade ?? look.pants} />
         </mesh>
       </group>
 
       <mesh position={[0, 1.02, 0]} castShadow>
         <boxGeometry args={[0.42, 0.52, 0.26]} />
-        <meshStandardMaterial color={look.shirt} />
+        <meshStandardMaterial color={fade ?? look.shirt} />
       </mesh>
       <mesh position={[0, 1.48, 0]} castShadow>
         <sphereGeometry args={[0.18, 10, 10]} />
@@ -123,13 +128,13 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
       <group ref={leftArm} position={[-0.28, 1.22, 0]}>
         <mesh position={[0, -0.22, 0]}>
           <boxGeometry args={[0.1, 0.44, 0.1]} />
-          <meshStandardMaterial color={look.shirt} />
+          <meshStandardMaterial color={fade ?? look.shirt} />
         </mesh>
       </group>
       <group ref={rightArm} position={[0.28, 1.22, 0]}>
         <mesh position={[0, -0.22, 0]}>
           <boxGeometry args={[0.1, 0.44, 0.1]} />
-          <meshStandardMaterial color={look.shirt} />
+          <meshStandardMaterial color={fade ?? look.shirt} />
         </mesh>
       </group>
 
@@ -147,7 +152,7 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
             outlineWidth={0.01}
             outlineColor="#101826"
           >
-            {STATUS_LABEL[labelStatus]}
+            {stale ? "Silencieux" : STATUS_LABEL[labelStatus]}
           </Text>
         </Billboard>
       ) : null}
