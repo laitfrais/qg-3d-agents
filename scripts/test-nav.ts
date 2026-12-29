@@ -33,7 +33,7 @@ for (const box of Object.values(MAILBOXES)) {
 }
 
 const cross = findPath(-20, -12, 20, 10, grid);
-if (cross.length === 0) failures.push("no path from Atlas to kitchen");
+if (cross.length === 0) failures.push("no path from Aile Vilaoui to kitchen");
 
 const meeting = findPath(-20, 15, 8.6, -14.6, grid);
 if (meeting.length === 0) failures.push("no path from reception to meeting");

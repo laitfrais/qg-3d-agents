@@ -23,11 +23,9 @@ export type DisplayStatus =
   | "error";
 
 export const ZONE_IDS = [
-  "atlas",
-  "borealis",
-  "studio",
+  "vilaoui",
+  "recube",
   "direction",
-  "admin",
   "meeting",
   "kitchen",
   "reception",

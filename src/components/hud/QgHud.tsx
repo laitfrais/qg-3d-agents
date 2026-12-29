@@ -165,7 +165,7 @@ export function QgHud() {
       <aside className="pointer-events-auto absolute left-3 top-24 w-64 rounded-xl border border-[#2a3a55] bg-[#121a2b] p-3">
         <div className="mb-2 flex items-center gap-2 text-sm font-medium">
           <MessageSquare className="h-4 w-4" />
-          En attente de réponse
+          Attend ta validation
         </div>
         {waiting.length === 0 ? <p className="text-xs text-[#93a4bd]">Personne n&apos;attend.</p> : null}
         <div className="space-y-1">
@@ -281,10 +281,10 @@ function DemoPanel() {
       </select>
       <div className="grid grid-cols-2 gap-1">
         <button className="rounded bg-[#182338] px-2 py-1 text-xs" onClick={() => setAgentStatus(agentId, "working")}>
-          Au travail
+          En cours
         </button>
         <button className="rounded bg-[#182338] px-2 py-1 text-xs" onClick={() => setAgentStatus(agentId, "needs_input")}>
-          Attend ta réponse
+          Attend ta validation
         </button>
         <button className="rounded bg-[#182338] px-2 py-1 text-xs" onClick={() => setAgentStatus(agentId, "done")}>
           Terminé

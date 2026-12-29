@@ -10,13 +10,11 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
 const FLOORS: Array<{ x: number; z: number; w: number; d: number; color: string }> = [
-  { x: -20, z: -12.25, w: 13.6, d: 16.1, color: "#c4a574" },
-  { x: -20, z: 3.5, w: 13.6, d: 14.6, color: "#b7c0c8" },
+  { x: -20, z: -4.6, w: 13.6, d: 31.2, color: "#c4a574" },
   { x: -20, z: 15.6, w: 13.6, d: 9.4, color: "#d9cbb3" },
   { x: 20, z: -9.6, w: 13.6, d: 21.4, color: "#3d4654" },
   { x: 20, z: 10.6, w: 13.6, d: 19.4, color: "#d5dde4" },
-  { x: -8.65, z: -14.5, w: 8.1, d: 11.6, color: "#8d7a68" },
-  { x: 0, z: -14.5, w: 8.6, d: 11.6, color: "#7d8794" },
+  { x: -4.15, z: -14.5, w: 17.1, d: 11.6, color: "#8d7a68" },
   { x: 8.65, z: -14.5, w: 8.1, d: 11.6, color: "#6d5c4d" },
   { x: 0, z: 6.2, w: 25.4, d: 30.4, color: "#cbb892" },
 ];

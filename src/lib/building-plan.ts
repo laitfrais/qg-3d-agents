@@ -81,15 +81,11 @@ export const WALLS: WallSeg[] = [
   wall("inner-n-a", -13, -8.5, -1.0, -8.5),
   wall("inner-n-b", 1.0, -8.5, 13, -8.5),
 
-  wall("west-split-a", -27, -4, -20.9, -4),
-  wall("west-split-b", -19.1, -4, -13, -4),
   wall("west-recep-a", -27, 11, -20.9, 11),
   wall("west-recep-b", -19.1, 11, -13, 11),
   wall("east-split-a", 13, 1, 19.1, 1),
   wall("east-split-b", 20.9, 1, 27, 1),
 
-  wall("north-dir-a", -4.5, -20.5, -4.5, -15.4),
-  wall("north-dir-b", -4.5, -13.6, -4.5, -8.5),
   wall("north-meet-a", 4.5, -20.5, 4.5, -15.4),
   wall("north-meet-b", 4.5, -13.6, 4.5, -8.5),
 
@@ -137,23 +133,19 @@ export function pointWalkableBase(x: number, z: number): boolean {
 }
 
 export const ZONE_BOUNDS: Record<string, WalkRect> = {
-  atlas: { id: "atlas", minX: -26.7, maxX: -13.2, minZ: -20.2, maxZ: -4 },
-  borealis: { id: "borealis", minX: -26.7, maxX: -13.2, minZ: -4, maxZ: 11 },
+  vilaoui: { id: "vilaoui", minX: -26.7, maxX: -13.2, minZ: -20.2, maxZ: 11 },
+  recube: { id: "recube", minX: 13.2, maxX: 26.7, minZ: -20.2, maxZ: 1 },
   reception: { id: "reception", minX: -26.7, maxX: -13.2, minZ: 11, maxZ: 20.2 },
-  studio: { id: "studio", minX: 13.2, maxX: 26.7, minZ: -20.2, maxZ: 1 },
   kitchen: { id: "kitchen", minX: 13.2, maxX: 26.7, minZ: 1, maxZ: 20.2 },
-  direction: { id: "direction", minX: -12.8, maxX: -4.5, minZ: -20.2, maxZ: -8.7 },
-  admin: { id: "admin", minX: -4.5, maxX: 4.5, minZ: -20.2, maxZ: -8.7 },
+  direction: { id: "direction", minX: -12.8, maxX: 4.5, minZ: -20.2, maxZ: -8.7 },
   meeting: { id: "meeting", minX: 4.5, maxX: 12.8, minZ: -20.2, maxZ: -8.7 },
   courtyard: { id: "courtyard", minX: -12.7, maxX: 12.7, minZ: -8.2, maxZ: 22.2 },
 };
 
 export const ZONE_LABELS: Record<string, string> = {
-  atlas: "Open space Atlas",
-  borealis: "Open space Boréalis",
-  studio: "Studio de contenu",
   direction: "Direction",
-  admin: "Administration",
+  vilaoui: "Aile Vilaoui",
+  recube: "Aile Recube",
   meeting: "Salle de réunion",
   kitchen: "Cuisine & café",
   reception: "Accueil",
@@ -161,13 +153,11 @@ export const ZONE_LABELS: Record<string, string> = {
 };
 
 export const ZONE_FOCUS: Record<string, { x: number; z: number }> = {
-  atlas: { x: -20, z: -12 },
-  borealis: { x: -20, z: 3.5 },
+  vilaoui: { x: -20, z: -4 },
+  recube: { x: 20, z: -10 },
   reception: { x: -20, z: 15.5 },
-  studio: { x: 20, z: -10 },
   kitchen: { x: 20, z: 10 },
-  direction: { x: -8.6, z: -14.5 },
-  admin: { x: 0, z: -14.5 },
+  direction: { x: -4.2, z: -14.5 },
   meeting: { x: 8.6, z: -14.5 },
   courtyard: { x: 0, z: 6 },
 };

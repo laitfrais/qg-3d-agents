@@ -25,17 +25,16 @@ npm run test:nav
 2. Appliquer les fichiers de `supabase/migrations/` dans l'ordre des noms.
 3. Créer le bucket public `chat-images` (10 Mo, PNG/JPEG/WebP/GIF) et le bucket privé `peer-files` (25 Mo, URL signées 72 h).
 4. Déployer la fonction : `supabase functions deploy ingest`.
-5. Insérer un monde, le déclarer comme monde publié, les agents du seed, leurs états initiaux, puis une clé d'ingestion :
+5. La migration `20261229110000_qg3d_team.sql` crée le monde `qg-3d`, le déclare comme monde publié, puis insère les 11 agents et leurs états initiaux. Ajouter ensuite une clé d'ingestion :
 
 ```sql
-insert into qg_app (world_id) values ('<world-id>');
-
 insert into ingest_keys (world_id, key_hash, scopes)
-values (
-  '<world-id>',
+select
+  id,
   encode(digest('<clé-en-clair>', 'sha256'), 'hex'),
   array['agent.state', 'metric.point', 'chat.message']
-);
+from worlds
+where slug = 'qg-3d';
 ```
 
 6. Renseigner les variables d'environnement du serveur Next.js :
@@ -77,14 +76,18 @@ Consigne à donner à chaque agent :
 Exemples :
 
 ```bash
-python3 scripts/report.py state --provider local --external-id atlas-lea --status working --summary "Parcours d'inscription"
-python3 scripts/report.py chat-reply --provider local --external-id atlas-lea --content "C'est prêt." --status done
-python3 scripts/report.py contact --provider local --external-id atlas-lea --to atlas-noah --summary "Point API"
-python3 scripts/report.py meeting --provider local --external-id dir-claire --reason "Point hebdo"
+python3 scripts/report.py state --provider grok-bot --external-id 2e36ed18-c678-49af-abfd-0f3b8cd7c392 --status working --summary "Brief du matin"
+python3 scripts/report.py chat-reply --provider grok-bot --external-id a853968a-5872-4e92-9c78-7a6941aff3dc --content "C'est prêt." --status done
+python3 scripts/report.py contact --provider grok-bot --external-id 2e36ed18-c678-49af-abfd-0f3b8cd7c392 --to e8647bea-acaa-48eb-b05f-8ce95ced5caa --summary "Point agenda"
+python3 scripts/report.py meeting --provider grok-bot --external-id 2e36ed18-c678-49af-abfd-0f3b8cd7c392 --reason "Point hebdo"
 python3 scripts/report.py bots
 ```
 
 Les contacts, actions et réunions voyagent comme des messages de chat préfixés (`[peer_contact]`, `[npc_action]`, `[global_meeting]`). Le front les retire des fils et des non-lus, puis joue l'animation s'ils ont moins de 60 secondes.
+
+## Données
+
+Supabase ne stocke qu'un résumé d'activité et un lien. Les noms d'élèves, les notes et les données bancaires n'y sont jamais écrits. Toutes les tables ont RLS. La clé `service_role` reste uniquement côté serveur.
 
 ## Accès
 

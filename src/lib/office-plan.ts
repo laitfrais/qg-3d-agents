@@ -74,11 +74,13 @@ function gridDesks(
 }
 
 export const DESKS: DeskSlot[] = [
-  ...gridDesks("atlas", "atlas", -24.4, -17.6, 3, 4, 2.3, 2.8, 0),
-  ...gridDesks("borealis", "borealis", -24.4, -1.6, 3, 4, 2.3, 2.6, 0),
-  ...gridDesks("studio", "studio", 15.6, -17.4, 3, 4, 2.3, 3.4, Math.PI),
-  ...gridDesks("direction", "direction", -11.2, -17.8, 2, 2, 2.6, 3.2, 0),
-  ...gridDesks("admin", "admin", -2.6, -17.8, 2, 2, 2.6, 3.2, 0),
+  ...gridDesks("vilaoui", "vilaoui", -24.4, -16.8, 3, 2, 2.6, 3.2, 0),
+  ...gridDesks("recube-ng", "recube", 15.4, -18.0, 2, 1, 2.6, 3.2, Math.PI),
+  ...gridDesks("recube-pb", "recube", 15.4, -12.2, 2, 1, 2.6, 3.2, Math.PI),
+  ...gridDesks("recube-pj", "recube", 15.4, -6.2, 2, 1, 2.6, 3.2, Math.PI),
+  desk("recube-ops-01", "recube", 23.2, -15.6, Math.PI),
+  desk("recube-ops-02", "recube", 23.2, -8.2, Math.PI),
+  ...gridDesks("direction", "direction", -10.8, -17.4, 3, 1, 3.0, 3.2, 0),
   ...gridDesks("reception", "reception", -24.2, 13.4, 2, 2, 2.6, 3.0, 0),
   ...gridDesks("kitchen", "kitchen", 15.8, 4.2, 2, 2, 2.8, 3.2, Math.PI),
 ];
