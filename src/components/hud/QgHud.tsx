@@ -29,6 +29,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 const AgentDrawer = dynamic(() => import("./AgentDrawer").then((mod) => mod.AgentDrawer), { ssr: false });
 const DeskPanel = dynamic(() => import("./DeskPanel").then((mod) => mod.DeskPanel), { ssr: false });
 const KpiModal = dynamic(() => import("./KpiModal").then((mod) => mod.KpiModal), { ssr: false });
+const VoiceHud = dynamic(() => import("./VoiceHud").then((mod) => mod.VoiceHud), { ssr: false });
+const VoiceReplies = dynamic(() => import("./VoiceHud").then((mod) => mod.VoiceReplies), { ssr: false });
 
 const PRESETS: Array<{ id: CameraMode; key: string; label: string }> = [
   { id: "desk", key: "1", label: "Bureau" },
@@ -51,6 +53,7 @@ export function QgHud() {
   const validations = useQgStore((state) => state.validations);
   const openDesk = useQgStore((state) => state.openDesk);
   const leoMessages = useQgStore((state) => state.leoMessages);
+  const voiceEvents = useQgStore((state) => state.voiceEvents);
   const paletteOpen = useQgStore((state) => state.paletteOpen);
   const demoOpen = useQgStore((state) => state.demoOpen);
   const bannerTick = useQgStore((state) => state.bannerTick);
@@ -174,9 +177,9 @@ export function QgHud() {
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28 }}
-          className="pointer-events-none absolute left-3 right-3 top-3 z-20 flex items-start justify-between gap-3"
+          className="pointer-events-none absolute left-2 right-2 top-2 z-20 flex items-start justify-between gap-1"
         >
-          <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1">
             <div className="flex items-center gap-2 rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-[#2a2118] shadow-sm backdrop-blur-md">
               <span className="text-sm font-semibold">QG 3D</span>
               <span className={`h-2 w-2 rounded-full ${demoMode || loadError ? "bg-[#d97706]" : "bg-[#16a34a]"}`} />
@@ -198,7 +201,7 @@ export function QgHud() {
               Grok Bot
             </button>
           </div>
-          <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-2">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1">
             <button className="rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => setTeamOpen((open) => !open)}>
               <Users className="mr-1 inline h-3.5 w-3.5" />
               Équipe
@@ -303,15 +306,15 @@ export function QgHud() {
         {activityOpen ? (
           <div className="pointer-events-auto absolute right-3 top-16 w-72 rounded-2xl border border-white/30 bg-[#f6f1e7]/92 p-3 text-[#2a2118] shadow-sm backdrop-blur-md">
             <div className="mb-2 text-sm font-medium">Activité</div>
-            {events.length === 0 ? <p className="text-xs text-[#6b5b4b]">Aucun événement pour le moment.</p> : null}
+            {events.length === 0 && voiceEvents.length === 0 ? <p className="text-xs text-[#6b5b4b]">Aucun événement pour le moment.</p> : null}
             <ScrollArea className="h-56">
               <div className="space-y-1 pr-2">
-                {events.slice(0, 12).map((event) => {
+                {[...voiceEvents, ...events].slice(0, 12).map((event) => {
                   const agent = agents.find((item) => item.id === event.agentId);
                   return (
                     <button key={event.id} className="block w-full rounded-lg px-2 py-1.5 text-left text-xs hover:bg-black/5" onClick={() => event.agentId && selectAgent(event.agentId)}>
                       <div className="font-medium">{agent ? agentDisplayName(agent) : "QG"}</div>
-                      <div className="text-[#6b5b4b]">{event.summary || event.kind}</div>
+                      <div className="text-[#6b5b4b]">{event.summary || event.kind}{event.kind === "voice" ? ` · ${event.status}` : ""}</div>
                     </button>
                   );
                 })}
@@ -385,6 +388,8 @@ export function QgHud() {
         {selected ? <AgentDrawer /> : null}
         <DeskPanel />
         <KpiModal />
+        <VoiceHud />
+        <VoiceReplies />
         {cameraMode === "fpv" ? (
           <div className="absolute bottom-20 left-1/2 -translate-x-1/2 rounded-lg border border-white/10 bg-[#0d1424]/70 px-3 py-1 text-xs text-[#93a4bd] backdrop-blur-md">
             ZQSD / WASD pour marcher, clic pour verrouiller le pointeur

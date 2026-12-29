@@ -78,6 +78,9 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
   const note = localReplyNote(agent.id);
   const inQueue = waitingAgentIds().includes(agent.id);
   const speaking = speakerAgentId() === agent.id;
+  const voiceTarget = useQgStore((store) => store.voiceTargetId === agent.id);
+  const voiceLine = useQgStore((store) => store.voiceLine);
+  const voiceStatus = useQgStore((store) => store.voiceStatus);
   const labelStatus: DisplayStatus = absent && display !== "working" && display !== "needs_input" ? "absent" : display;
 
   return (
@@ -149,6 +152,11 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
           {runtime?.badge === "consigne de Léo" ? (
             <Text position={[0, -0.46, 0]} fontSize={0.12} color="#f8e7b0" anchorX="center">
               consigne de Léo
+            </Text>
+          ) : null}
+          {voiceTarget && voiceLine ? (
+            <Text position={[0, -0.62, 0]} fontSize={0.11} color="#f8e7b0" anchorX="center" maxWidth={2.8}>
+              {`${voiceStatus} · ${voiceLine}`}
             </Text>
           ) : null}
           {hovered && state?.summary && !speaking ? (

@@ -100,6 +100,19 @@ type QgState = {
   answerSpeaker: (action: "approve" | "reject" | "answer", body: string) => Promise<void>;
   decideValidation: (id: string, status: "approved" | "rejected" | "changes_requested", comment: string) => Promise<void>;
   sendGrokChat: (body: string) => Promise<void>;
+  voiceListening: boolean;
+  voiceTranscript: string;
+  voiceTargetId: string | null;
+  voiceTargetName: string;
+  voiceStatus: "idle" | "écoute" | "envoyé" | "transmis";
+  voiceLine: string;
+  voiceEvents: ActivityEvent[];
+  spokenKeys: Record<string, string>;
+  voicePrimed: boolean;
+  voiceWorldPrimed: boolean;
+  setVoiceLive: (listening: boolean, transcript: string) => void;
+  sendVoice: (transcript: string) => Promise<void>;
+  markVoiceSpoken: (key: string, value: string) => void;
 };
 
 function loadReads(): Record<string, string> {
@@ -163,6 +176,16 @@ export const useQgStore = create<QgState>((set, get) => ({
   demoOpen: false,
   unread: {},
   bannerTick: 0,
+  voiceListening: false,
+  voiceTranscript: "",
+  voiceTargetId: null,
+  voiceTargetName: "Grok Bot",
+  voiceStatus: "idle",
+  voiceLine: "",
+  voiceEvents: [],
+  spokenKeys: {},
+  voicePrimed: false,
+  voiceWorldPrimed: false,
 
   hydrate: () => {
     initOfficeSim();
@@ -180,7 +203,11 @@ export const useQgStore = create<QgState>((set, get) => ({
     for (const agent of get().agents) {
       unread[agent.id] = countUnread(grouped[agent.id] ?? [], reads[agent.id]);
     }
-    set({ ready: true, unread });
+    const spokenKeys: Record<string, string> = {};
+    for (const state of Object.values(get().states)) {
+      spokenKeys[`state:${state.agentId}`] = `${state.observedAt}|${state.question ?? ""}|${state.summary}`;
+    }
+    set({ ready: true, unread, spokenKeys, voicePrimed: true });
   },
 
   applyWorld: (world) => {
@@ -190,8 +217,20 @@ export const useQgStore = create<QgState>((set, get) => ({
     for (const agent of world.agents) {
       unread[agent.id] = countUnread(grouped[agent.id] ?? [], reads[agent.id]);
     }
+    const spokenKeys = { ...get().spokenKeys };
+    if (!get().voiceWorldPrimed) {
+      for (const state of world.states) {
+        spokenKeys[`state:${state.agentId}`] = `${state.observedAt}|${state.question ?? ""}|${state.summary}`;
+      }
+      for (const message of world.leoMessages) {
+        if (message.kind === "grok_reply") spokenKeys[`grok:${message.id}`] = message.body;
+      }
+    }
     set({
       demoMode: world.demo,
+      spokenKeys,
+      voicePrimed: true,
+      voiceWorldPrimed: true,
       remote: !world.demo,
       loadError: world.demo ? null : world.agents.length === 0 ? "aucun_agent" : null,
       staleHours: world.staleHours,
@@ -200,10 +239,22 @@ export const useQgStore = create<QgState>((set, get) => ({
       messages: grouped,
       events: world.events,
       validations: world.validations,
-      leoMessages: world.leoMessages,
+      leoMessages: world.demo ? get().leoMessages : world.leoMessages,
       liveData: world.demo ? world.liveData : world.liveData,
       metricHistory: world.demo ? SEED_WORLD.metricHistory : {},
       unread,
+      voiceEvents: get().voiceEvents.map((event) => {
+        const delivered = world.leoMessages.some(
+          (message) => message.id === event.link && Boolean(message.deliveredAt),
+        );
+        if (!delivered || event.status === "transmis") return event;
+        return { ...event, status: "transmis", summary: event.summary.replace("envoyé", "transmis") };
+      }),
+      voiceStatus:
+        get().voiceStatus === "envoyé" &&
+        world.leoMessages.some((message) => message.id === get().voiceEvents[0]?.link && message.deliveredAt)
+          ? "transmis"
+          : get().voiceStatus,
     });
   },
 
@@ -446,6 +497,138 @@ export const useQgStore = create<QgState>((set, get) => ({
       }, 900);
     }
     set({ leoMessages: [...get().leoMessages, message] });
+  },
+
+  setVoiceLive: (listening, transcript) =>
+    set({
+      voiceListening: listening,
+      voiceTranscript: transcript,
+      voiceStatus: listening ? "écoute" : get().voiceStatus,
+    }),
+
+  markVoiceSpoken: (key, value) => set({ spokenKeys: { ...get().spokenKeys, [key]: value } }),
+
+  sendVoice: async (transcript) => {
+    const text = transcript.trim();
+    if (!text) {
+      set({ voiceListening: false, voiceTranscript: "", voiceStatus: "idle" });
+      return;
+    }
+    const { routeVoice } = await import("./voice-route");
+    const { speakerAgentId } = await import("./office-sim");
+    const routed = routeVoice(text, get().agents, get().selectedAgentId, speakerAgentId());
+    const speakerId = speakerAgentId();
+    const targetState = routed.target.kind === "agent" ? get().states[routed.target.id] : null;
+    const atDesk =
+      routed.target.kind === "agent" &&
+      speakerId === routed.target.id &&
+      Boolean(targetState?.needsInput || targetState?.status === "needs_input");
+
+    const message: LeoMessage = {
+      id: `voice-${Date.now()}`,
+      targetAgentId: routed.target.kind === "agent" ? routed.target.id : null,
+      target: routed.target.kind === "grok" ? "grok-bot" : null,
+      kind: routed.target.kind === "grok" ? "chat" : atDesk ? "answer" : "instruction",
+      relatedId: null,
+      body: routed.body,
+      createdAt: new Date().toISOString(),
+      deliveredAt: null,
+    };
+
+    if (!get().demoMode) {
+      const endpoint =
+        routed.target.kind === "grok" ? "/api/leo/chat" : atDesk ? "/api/leo/reply" : "/api/leo/instruction";
+      const payload =
+        routed.target.kind === "grok"
+          ? { body: routed.body }
+          : atDesk
+            ? { agentId: routed.target.id, action: "answer", body: routed.body }
+            : { agentId: routed.target.id, body: routed.body };
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await response.json().catch(() => ({}))) as { id?: string };
+      if (data.id) message.id = data.id;
+    }
+
+    if (routed.target.kind === "agent" && atDesk) {
+      get().setAgentStatus(routed.target.id, "working", "Réponse transmise.");
+      markAnswered(routed.target.id);
+      startHectorErrand(routed.target.id);
+    } else if (routed.target.kind === "agent") {
+      startHectorErrand(routed.target.id);
+    }
+
+    const event: ActivityEvent = {
+      id: `voice-event-${Date.now()}`,
+      agentId: routed.target.kind === "agent" ? routed.target.id : null,
+      kind: "voice",
+      summary: `À ${routed.target.name} · envoyé · ${routed.body}`,
+      status: "envoyé",
+      link: message.id,
+      occurredAt: message.createdAt,
+    };
+
+    set({
+      leoMessages: [...get().leoMessages, message],
+      voiceListening: false,
+      voiceTranscript: routed.body,
+      voiceTargetId: routed.target.id,
+      voiceTargetName: routed.target.name,
+      voiceStatus: "envoyé",
+      voiceLine: `Toi : ${routed.body}`,
+      voiceEvents: [event, ...get().voiceEvents].slice(0, 20),
+    });
+
+    if (get().demoMode) {
+      window.setTimeout(() => {
+        const deliveredAt = new Date().toISOString();
+        const replyText =
+          routed.target.kind === "grok"
+            ? "Bien reçu. En production, la réponse arrive par le relais Grok Bot."
+            : `Bien reçu. Je m'en occupe.\n\n${routed.body.slice(0, 180)}`;
+        if (routed.target.kind === "grok") {
+          const reply: LeoMessage = {
+            id: `grok-reply-${Date.now()}`,
+            targetAgentId: null,
+            target: "grok-bot",
+            kind: "grok_reply",
+            relatedId: message.id,
+            body: replyText,
+            createdAt: deliveredAt,
+            deliveredAt,
+          };
+          useQgStore.setState({
+            leoMessages: useQgStore.getState().leoMessages.map((item) =>
+              item.id === message.id ? { ...item, deliveredAt } : item,
+            ).concat(reply),
+            voiceStatus: "transmis",
+            voiceLine: replyText,
+            voiceEvents: useQgStore.getState().voiceEvents.map((item) =>
+              item.link === message.id
+                ? { ...item, status: "transmis", summary: item.summary.replace("envoyé", "transmis") }
+                : item,
+            ),
+          });
+        } else {
+          get().setAgentStatus(routed.target.id, "done", replyText);
+          useQgStore.setState({
+            leoMessages: useQgStore.getState().leoMessages.map((item) =>
+              item.id === message.id ? { ...item, deliveredAt } : item,
+            ),
+            voiceStatus: "transmis",
+            voiceLine: replyText,
+            voiceEvents: useQgStore.getState().voiceEvents.map((item) =>
+              item.link === message.id
+                ? { ...item, status: "transmis", summary: item.summary.replace("envoyé", "transmis") }
+                : item,
+            ),
+          });
+        }
+      }, 900);
+    }
   },
 }));
 
