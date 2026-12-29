@@ -30,7 +30,7 @@ import type {
 
 const READ_KEY = "qg3d-read";
 
-type CameraMode = "aerial" | "fpv";
+export type CameraMode = "desk" | "rooms" | "openspace" | "command" | "fpv";
 type DeskPanel = "reply" | "validations" | "grok" | null;
 
 type QgState = {
@@ -53,6 +53,9 @@ type QgState = {
   selectedScreenId: string | null;
   cameraMode: CameraMode;
   qualityLow: boolean;
+  parallax: boolean;
+  paused: boolean;
+  selectedValidationId: string | null;
   focusZone: string | null;
   paletteOpen: boolean;
   actionsOpen: boolean;
@@ -64,6 +67,9 @@ type QgState = {
   selectScreen: (id: string | null) => void;
   setCameraMode: (mode: CameraMode) => void;
   setQualityLow: (low: boolean) => void;
+  setParallax: (on: boolean) => void;
+  setPaused: (paused: boolean) => void;
+  selectValidation: (id: string | null) => void;
   setFocusZone: (zone: string | null) => void;
   setPaletteOpen: (open: boolean) => void;
   setActionsOpen: (open: boolean) => void;
@@ -146,8 +152,11 @@ export const useQgStore = create<QgState>((set, get) => ({
   metricHistory: SEED_WORLD.metricHistory,
   selectedAgentId: null,
   selectedScreenId: null,
-  cameraMode: "aerial",
+  cameraMode: "desk",
   qualityLow: false,
+  parallax: true,
+  paused: false,
+  selectedValidationId: null,
   focusZone: "leo",
   paletteOpen: false,
   actionsOpen: false,
@@ -224,6 +233,9 @@ export const useQgStore = create<QgState>((set, get) => ({
   selectScreen: (id) => set({ selectedScreenId: id }),
   setCameraMode: (mode) => set({ cameraMode: mode }),
   setQualityLow: (low) => set({ qualityLow: low }),
+  setParallax: (on) => set({ parallax: on }),
+  setPaused: (paused) => set({ paused }),
+  selectValidation: (id) => set({ selectedValidationId: id }),
   setFocusZone: (zone) => set({ focusZone: zone }),
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   setActionsOpen: (open) => set({ actionsOpen: open }),

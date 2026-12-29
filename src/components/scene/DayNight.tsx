@@ -78,8 +78,8 @@ export function DayNight() {
     }
     if (sunMesh.current) sunMesh.current.position.set(sx, sy, 12);
     if (moon.current) moon.current.position.set(-sx, Math.max(6, -sy), -10);
-    if (ambient.current) ambient.current.intensity = 0.18 + cycle.daylight * 0.28;
-    if (hemi.current) hemi.current.intensity = 0.25 + cycle.daylight * 0.45;
+    if (ambient.current) ambient.current.intensity = 0.28 + cycle.daylight * 0.22;
+    if (hemi.current) hemi.current.intensity = 0.32 + cycle.daylight * 0.28;
     if (interior.current) interior.current.intensity = cycle.interior;
     if (starMat.current) starMat.current.opacity = cycle.isNight ? 0.9 : 0.05;
   });
@@ -104,7 +104,7 @@ export function DayNight() {
         <meshBasicMaterial color="#d5def2" />
       </mesh>
       <ambientLight ref={ambient} intensity={0.35} />
-      <hemisphereLight ref={hemi} args={["#cfe4ff", "#6b5a45", 0.5]} />
+      <hemisphereLight ref={hemi} args={["#ffe7c7", "#5c4636", 0.5]} />
       <directionalLight
         ref={sun}
         castShadow

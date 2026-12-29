@@ -20,6 +20,7 @@ FURNITURE_URLS.forEach((url) => useGLTF.preload(url));
 
 function SimulationTicker() {
   useFrame((_, dt) => {
+    if (useQgStore.getState().paused) return;
     tickOffice(Math.min(dt, 0.05));
   });
   return null;
@@ -31,7 +32,7 @@ function SceneEffects() {
   return (
     <EffectComposer multisampling={0} enableNormalPass>
       <SSAO intensity={12} radius={0.18} luminanceInfluence={0.4} />
-      <Bloom intensity={0.18} luminanceThreshold={0.82} mipmapBlur />
+      <Bloom intensity={0.16} luminanceThreshold={0.88} mipmapBlur />
       <SMAA />
     </EffectComposer>
   );
@@ -62,7 +63,7 @@ export default function SceneCanvas() {
       <Canvas
         shadows={!qualityLow}
         dpr={qualityLow ? 1 : dpr}
-        camera={{ position: [6.4, 7.6, 7.2], fov: 42, near: 0.1, far: 160 }}
+        camera={{ position: [0.02, 1.62, -3.42], fov: 52, near: 0.05, far: 160 }}
         gl={{ antialias: !qualityLow && dpr < 1.5, powerPreference: "high-performance" }}
         onCreated={({ gl }) => {
           gl.shadowMap.type = THREE.PCFShadowMap;
@@ -75,8 +76,8 @@ export default function SceneCanvas() {
           flipflops={3}
           onFallback={() => setDpr(1)}
         />
-        <color attach="background" args={["#87b7e6"]} />
-        <Environment files="/hdri/studio_small_03_1k.hdr" environmentIntensity={0.18} />
+        <color attach="background" args={["#1a1410"]} />
+        <Environment files="/hdri/studio_small_03_1k.hdr" environmentIntensity={0.28} />
         <DayNight />
         <Building />
         <WallScreens />

@@ -12,6 +12,7 @@ import { Furniture } from "./Furniture";
 import { CharacterModel } from "./CharacterModel";
 import { LEO_MODEL } from "@/lib/character-models";
 import { BrandMark, DoorPlate } from "./BrandMark";
+import { LeoDesk } from "./LeoDesk";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
@@ -67,12 +68,17 @@ function cutaway(id: string): boolean {
   return id.includes("-s-") || id.startsWith("leo-s") || id === "outer-s";
 }
 
+function glassWall(id: string): boolean {
+  return id.startsWith("leo-s") || id.startsWith("leo-e") || id.startsWith("dir-e") || id.startsWith("java-s");
+}
+
 export function Building() {
-  const showCeiling = useQgStore((state) => state.cameraMode === "fpv");
-  const aerial = useQgStore((state) => state.cameraMode === "aerial");
+  const cameraMode = useQgStore((state) => state.cameraMode);
+  const showCeiling = cameraMode === "fpv" || cameraMode === "desk";
+  const aerial = cameraMode !== "fpv" && cameraMode !== "desk";
   const walls = useMemo<BoxInstance[]>(
     () =>
-      WALLS.map((segment) => {
+      WALLS.filter((segment) => !glassWall(segment.id)).map((segment) => {
         const len = Math.hypot(segment.bx - segment.ax, segment.bz - segment.az);
         const height = aerial && cutaway(segment.id) ? 1.05 : segment.height;
         return {
@@ -117,10 +123,13 @@ export function Building() {
       <Parquet />
 
       <InstancedBoxes items={walls} color="#efeae1" castShadow receiveShadow />
+      <GlassPartitions aerial={aerial} />
       <Furniture />
+      <LeoDesk />
+      <CeilingLights />
+      <StickyNotes />
 
       <LeoAvatar />
-      <ValidationPile />
       <GrokTerminal />
 
       <BrandMark url="/brand/vilaoui/logo-icon.png" label="Salle Vilaoui" position={[-26.7, 1.7, -14.4]} rotationY={Math.PI / 2} color="#c7d2fe" />
@@ -211,49 +220,79 @@ function Parquet() {
   );
 }
 
+function GlassPartitions({ aerial }: { aerial: boolean }) {
+  const segments = WALLS.filter((segment) => glassWall(segment.id));
+  return (
+    <group>
+      {segments.map((segment) => {
+        const len = Math.hypot(segment.bx - segment.ax, segment.bz - segment.az);
+        const height = aerial && cutaway(segment.id) ? 1.05 : segment.height;
+        return (
+          <mesh
+            key={segment.id}
+            position={[(segment.ax + segment.bx) / 2, height / 2, (segment.az + segment.bz) / 2]}
+            rotation={[0, Math.atan2(segment.bx - segment.ax, segment.bz - segment.az), 0]}
+          >
+            <boxGeometry args={[0.04, height, Math.max(len, 0.05)]} />
+            <meshPhysicalMaterial color="#dbeafe" transparent opacity={0.16} roughness={0.08} metalness={0.05} />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+function CeilingLights() {
+  const spots: Array<[number, number]> = [
+    [0, -1.2],
+    [0, 2.2],
+    [-3.2, -1.4],
+    [3.2, -1.4],
+    [0, 7.4],
+  ];
+  return (
+    <group>
+      {spots.map(([x, z]) => (
+        <group key={`${x}-${z}`} position={[x, 3.05, z]}>
+          <mesh>
+            <boxGeometry args={[0.7, 0.06, 0.22]} />
+            <meshStandardMaterial color="#fff7ed" emissive="#ffe7c2" emissiveIntensity={0.35} />
+          </mesh>
+          <pointLight position={[0, -0.2, 0]} intensity={3.2} distance={6} color="#ffe2bf" />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function StickyNotes() {
+  const notes: Array<[number, number, number, string]> = [
+    [5.15, 1.7, -1.6, "#f9a8d4"],
+    [5.15, 1.95, -0.9, "#fde68a"],
+    [-5.15, 1.65, -1.4, "#93c5fd"],
+    [-5.15, 1.9, -0.6, "#86efac"],
+  ];
+  return (
+    <group>
+      {notes.map(([x, y, z, color]) => (
+        <mesh key={`${x}-${y}`} position={[x, y, z]} rotation={[0, x > 0 ? -Math.PI / 2 : Math.PI / 2, 0]}>
+          <planeGeometry args={[0.28, 0.28]} />
+          <meshStandardMaterial color={color} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 function LeoAvatar() {
+  const deskView = useQgStore((state) => state.cameraMode === "desk");
+  if (deskView) return null;
   return (
     <group position={[0, 0, -2.62]} rotation={[0, 0, 0]}>
       <CharacterModel url={LEO_MODEL} look={LEO_LOOK} pose="sit" />
       <Billboard position={[0, 2.2, 0]}>
         <Text fontSize={0.18} color="#f8e7b0" anchorX="center" outlineWidth={0.012} outlineColor="#0b1220">
           Léo
-        </Text>
-      </Billboard>
-    </group>
-  );
-}
-
-function ValidationPile() {
-  const pending = useQgStore((state) => state.validations.filter((item) => item.status === "pending").length);
-  const openDesk = useQgStore((state) => state.openDesk);
-  const count = Math.max(pending, 1);
-  return (
-    <group
-      position={[-0.82, 0.86, -1.28]}
-      onClick={(event) => {
-        event.stopPropagation();
-        openDesk("validations");
-      }}
-    >
-      {Array.from({ length: Math.min(count, 6) }, (_, index) => (
-        <mesh key={index} position={[index * 0.012, 0.015 + index * 0.028, index * 0.008]} rotation={[0, (index % 2 === 0 ? 1 : -1) * 0.08, 0]} castShadow>
-          <boxGeometry args={[0.42, 0.035, 0.52]} />
-          <meshStandardMaterial color={index % 2 === 0 ? "#c9842a" : "#8d4e16"} />
-        </mesh>
-      ))}
-      <mesh position={[0.2, 0.22, 0]}>
-        <sphereGeometry args={[0.09, 12, 12]} />
-        <meshStandardMaterial color="#d6b25e" />
-      </mesh>
-      <Billboard position={[0.2, 0.22, 0.1]}>
-        <Text fontSize={0.1} color="#1a140e" anchorX="center" anchorY="middle">
-          {pending}
-        </Text>
-      </Billboard>
-      <Billboard position={[0, 0.48, 0]}>
-        <Text fontSize={0.12} color="#f8e7b0" anchorX="center" outlineWidth={0.01} outlineColor="#1a140e">
-          {pending} dossiers
         </Text>
       </Billboard>
     </group>

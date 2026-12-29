@@ -42,4 +42,5 @@ export const FURNITURE_URLS = [
   "/models/furniture/lampsquarefloor.glb",
   "/models/furniture/wallwindow.glb",
   "/models/furniture/plantsmall2.glb",
+  "/models/furniture/lamproundtable.glb",
 ];

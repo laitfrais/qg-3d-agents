@@ -3,17 +3,9 @@
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import {
-  Activity,
-  Command,
-  Eye,
-  FolderOpen,
-  Gauge,
-  MessageSquare,
-  Monitor,
-  Users,
-} from "lucide-react";
-import { ROOM_KEYS, ZONE_LABELS } from "@/lib/building-plan";
+import { Activity, Pause, Play, Users } from "lucide-react";
+import { ZONE_LABELS } from "@/lib/building-plan";
+import type { CameraMode } from "@/lib/store";
 import { getContact, getMeeting } from "@/lib/office-sim";
 import { AgentAvatar } from "./AgentAvatar";
 import { agentDisplayName, isStale } from "@/lib/display";
@@ -32,13 +24,18 @@ import {
 } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 const AgentDrawer = dynamic(() => import("./AgentDrawer").then((mod) => mod.AgentDrawer), { ssr: false });
 const DeskPanel = dynamic(() => import("./DeskPanel").then((mod) => mod.DeskPanel), { ssr: false });
 const KpiModal = dynamic(() => import("./KpiModal").then((mod) => mod.KpiModal), { ssr: false });
 
-const ORDER: DisplayStatus[] = ["needs_input", "working", "done", "waiting_work", "on_break", "absent", "error"];
+const PRESETS: Array<{ id: CameraMode; key: string; label: string }> = [
+  { id: "desk", key: "1", label: "Bureau" },
+  { id: "rooms", key: "2", label: "Salles" },
+  { id: "openspace", key: "3", label: "Open-space" },
+  { id: "command", key: "Tab", label: "Centre de commande" },
+];
 
 export function QgHud() {
   const agents = useQgStore((state) => state.agents);
@@ -55,7 +52,6 @@ export function QgHud() {
   const openDesk = useQgStore((state) => state.openDesk);
   const leoMessages = useQgStore((state) => state.leoMessages);
   const paletteOpen = useQgStore((state) => state.paletteOpen);
-  const actionsOpen = useQgStore((state) => state.actionsOpen);
   const demoOpen = useQgStore((state) => state.demoOpen);
   const bannerTick = useQgStore((state) => state.bannerTick);
   const selectAgent = useQgStore((state) => state.selectAgent);
@@ -65,7 +61,14 @@ export function QgHud() {
   const setPaletteOpen = useQgStore((state) => state.setPaletteOpen);
   const setActionsOpen = useQgStore((state) => state.setActionsOpen);
   const setDemoOpen = useQgStore((state) => state.setDemoOpen);
+  const parallax = useQgStore((state) => state.parallax);
+  const paused = useQgStore((state) => state.paused);
+  const setParallax = useQgStore((state) => state.setParallax);
+  const setPaused = useQgStore((state) => state.setPaused);
   const [now, setNow] = useState(0);
+  const [fps, setFps] = useState(0);
+  const [teamOpen, setTeamOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -79,19 +82,41 @@ export function QgHud() {
       }
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-      const room = ROOM_KEYS[event.key];
-      if (room) {
+      if (event.key === "Tab") {
+        event.preventDefault();
         useQgStore.getState().selectAgent(null);
-        setFocusZone(room === "overview" ? null : room);
+        setCameraMode("command");
+        setFocusZone(null);
+        return;
+      }
+      const preset = PRESETS.find((item) => item.key === event.key);
+      if (preset) {
+        useQgStore.getState().selectAgent(null);
+        setCameraMode(preset.id);
+        setFocusZone(preset.id === "desk" ? "leo" : null);
       }
     };
     window.addEventListener("keydown", onKey);
     const timer = window.setInterval(() => setNow(Date.now()), 500);
+    let frames = 0;
+    let last = performance.now();
+    let raf = 0;
+    const loop = (stamp: number) => {
+      frames += 1;
+      if (stamp - last >= 1000) {
+        setFps(frames);
+        frames = 0;
+        last = stamp;
+      }
+      raf = window.requestAnimationFrame(loop);
+    };
+    raf = window.requestAnimationFrame(loop);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.clearInterval(timer);
+      window.cancelAnimationFrame(raf);
     };
-  }, [setActionsOpen, setPaletteOpen]);
+  }, [setActionsOpen, setCameraMode, setFocusZone, setPaletteOpen]);
 
   useEffect(() => {
     let current = "";
@@ -149,82 +174,73 @@ export function QgHud() {
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28 }}
-          className="pointer-events-none absolute left-3 right-3 top-3 z-20 flex flex-col gap-2"
+          className="pointer-events-none absolute left-3 right-3 top-3 z-20 flex items-start justify-between gap-3"
         >
-          <Card className="pointer-events-auto flex flex-wrap items-center gap-2 px-3 py-2">
-            <div className="mr-2">
-              <div className="text-sm font-semibold">QG 3D des agents IA</div>
-              <div className="text-[11px] text-[#93a4bd]">
-                {demoMode ? "Mode démo local" : loadError ? "Lecture impossible" : "Temps réel"} ·{" "}
-                {now ? new Date(now).toLocaleTimeString("fr-FR") : "--:--:--"}
-              </div>
+          <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-[#2a2118] shadow-sm backdrop-blur-md">
+              <span className="text-sm font-semibold">QG 3D</span>
+              <span className={`h-2 w-2 rounded-full ${demoMode || loadError ? "bg-[#d97706]" : "bg-[#16a34a]"}`} />
+              <span className="text-[11px]">{demoMode ? "Démo" : loadError ? "Hors ligne" : "En direct"}</span>
             </div>
-            <Button
-              size="sm"
-              className="bg-[#d6b25e] text-[#1a140e] hover:bg-[#e4c57a]"
+            <button className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => openDesk("reply")}>
+              À décider · {waiting.length}
+            </button>
+            <button className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => openDesk("validations")}>
+              Dossiers · {pendingFiles}
+            </button>
+            <span className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md">
+              En cours · {counts.working}
+            </span>
+            <span className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md">
+              {agents.length - counts.absent}/{agents.length} agents
+            </span>
+            <button className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => openDesk("grok")}>
+              Grok Bot
+            </button>
+          </div>
+          <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-2">
+            <button className="rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => setTeamOpen((open) => !open)}>
+              <Users className="mr-1 inline h-3.5 w-3.5" />
+              Équipe
+            </button>
+            <button className="rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => setActivityOpen((open) => !open)}>
+              <Activity className="mr-1 inline h-3.5 w-3.5" />
+              Activité
+            </button>
+            <button
+              className="rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md"
               onClick={() => {
+                selectAgent(null);
+                setCameraMode("desk");
                 setFocusZone("leo");
-                openDesk("reply");
               }}
             >
-              {waiting.length} agent{waiting.length > 1 ? "s" : ""} attend{waiting.length > 1 ? "ent" : ""} devant ton bureau
-            </Button>
-            <Button size="sm" className="bg-[#7c3aed] text-white hover:bg-[#6d28d9]" onClick={() => openDesk("validations")}>
-              <FolderOpen className="h-3.5 w-3.5" />
-              {pendingFiles} dossier{pendingFiles > 1 ? "s" : ""}
-            </Button>
-            <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/25 px-2 py-1">
-              {ORDER.map((status) => (
-                <span key={status} className="flex items-center gap-1 px-1 text-[11px]" style={{ color: STATUS_COLOR[status] }} title={STATUS_LABEL[status]}>
-                  <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: STATUS_COLOR[status] }} />
-                  {counts[status]}
-                </span>
-              ))}
-            </div>
-            <Button size="sm" variant="secondary" onClick={() => openDesk("grok")}>
-              Grok Bot
-            </Button>
-            <div className="ml-auto flex flex-wrap gap-2">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button size="sm" variant="outline" onClick={() => setCameraMode(cameraMode === "aerial" ? "fpv" : "aerial")}>
-                    <Eye className="h-3.5 w-3.5" />
-                    {cameraMode === "aerial" ? "Vue aérienne" : "1re personne"}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Changer de caméra</TooltipContent>
-              </Tooltip>
-              <Button size="sm" variant="outline" onClick={() => setQualityLow(!qualityLow)}>
-                <Gauge className="h-3.5 w-3.5" />
-                {qualityLow ? "Qualité basse" : "Qualité haute"}
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setPaletteOpen(true)}>
-                <Command className="h-3.5 w-3.5" />
-                Commandes
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setActionsOpen(!actionsOpen)}>
-                <Activity className="h-3.5 w-3.5" />
-                Actions
-              </Button>
-              {demoMode ? (
-                <Button size="sm" variant="outline" onClick={() => setDemoOpen(!demoOpen)}>
-                  <Monitor className="h-3.5 w-3.5" />
-                  Démo
-                </Button>
-              ) : null}
-            </div>
-          </Card>
-          {demoMode ? (
-            <Card className="pointer-events-auto border-[#f0b429]/40 px-4 py-2 text-sm text-[#f0b429]">
-              Mode démo : aucune clé serveur Supabase. Les statuts affichés sont des exemples locaux, pas l&apos;équipe en production.
-            </Card>
-          ) : null}
-          {loadError ? (
-            <Card className="pointer-events-auto border-[#f07178]/40 px-4 py-2 text-sm text-[#f07178]">
-              Impossible de lire les statuts. Vérifier la clé serveur, les migrations et l&apos;Edge Function.
-            </Card>
-          ) : null}
+              Recentrer
+            </button>
+            <button className="rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => setPaused(!paused)}>
+              {paused ? <Play className="mr-1 inline h-3.5 w-3.5" /> : <Pause className="mr-1 inline h-3.5 w-3.5" />}
+              {paused ? "Reprendre" : "Pause"}
+            </button>
+            <button className="rounded-full border border-white/40 bg-[#2a2118]/80 px-3 py-1.5 text-xs text-[#f6f1e7] shadow-sm backdrop-blur-md" onClick={() => setQualityLow(!qualityLow)}>
+              {fps || "--"} fps · {qualityLow ? "Léger" : "Normal"}
+            </button>
+            {demoMode ? (
+              <button className="rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => setDemoOpen(!demoOpen)}>
+                Démo
+              </button>
+            ) : null}
+          </div>
         </motion.div>
+        {demoMode ? (
+          <div className="pointer-events-none absolute left-3 top-16 rounded-full bg-[#2a2118]/70 px-3 py-1 text-[11px] text-[#f6e7c1] backdrop-blur-md">
+            Mode démo · exemples locaux
+          </div>
+        ) : null}
+        {loadError ? (
+          <div className="pointer-events-none absolute left-3 top-16 rounded-full bg-[#7f1d1d]/80 px-3 py-1 text-[11px] text-white">
+            Lecture des statuts impossible
+          </div>
+        ) : null}
 
         {meeting.active ? (
           <Card className="pointer-events-auto absolute left-1/2 top-24 -translate-x-1/2 border-[#7c3aed]/40 px-4 py-2 text-sm">
@@ -237,96 +253,93 @@ export function QgHud() {
           </Card>
         ) : null}
 
-        <Card className="pointer-events-auto absolute left-3 top-44 w-72 p-3">
-          <div className="mb-2 flex items-center gap-2 text-sm font-medium">
-            <MessageSquare className="h-4 w-4 text-[#818cf8]" />
-            File d&apos;attente
-          </div>
-          {waiting.length === 0 ? <p className="text-xs text-[#93a4bd]">Personne n&apos;attend.</p> : null}
-          <div className="space-y-1">
+        {waiting.length > 0 ? (
+          <div className="pointer-events-auto absolute left-3 top-16 w-64 rounded-2xl border border-white/30 bg-[#f6f1e7]/88 p-2 text-[#2a2118] shadow-sm backdrop-blur-md">
             {waiting.map((agent) => (
-              <button
-                key={agent.id}
-                className="block w-full rounded-lg bg-white/6 px-2 py-1.5 text-left text-xs hover:bg-white/10"
-                onClick={() => selectAgent(agent.id)}
-              >
-                <div className="flex items-center gap-2">
-                  <AgentAvatar agent={agent} size={28} />
-                  <div className="font-medium">{agentDisplayName(agent)}</div>
+              <button key={agent.id} className="block w-full rounded-xl px-2 py-1.5 text-left text-xs hover:bg-black/5" onClick={() => selectAgent(agent.id)}>
+                <div className="flex items-center gap-2 font-medium">
+                  <AgentAvatar agent={agent} size={22} />
+                  {agentDisplayName(agent)}
                 </div>
-                <div className="mt-1 text-[#f0b429]">{states[agent.id]?.question || states[agent.id]?.summary}</div>
+                <div className="mt-0.5 text-[#9a6700]">{states[agent.id]?.question || states[agent.id]?.summary}</div>
               </button>
             ))}
           </div>
-        </Card>
-
-        <Card className="pointer-events-auto absolute bottom-3 left-3 right-3 flex gap-2 overflow-x-auto p-2">
-          <Users className="mt-2 h-4 w-4 shrink-0 text-[#93a4bd]" />
-          {agents.map((agent) => {
-            const live = states[agent.id];
-            const status = live ? effectiveLiveStatus(live.status, live.observedAt, now) : "absent";
-            const stale = !demoMode && isStale(live?.observedAt, staleHours, now);
-            return (
-              <button
-                key={agent.id}
-                onClick={() => selectAgent(agent.id)}
-                className={`shrink-0 rounded-lg px-2 py-1 text-left text-xs ${selected === agent.id ? "bg-[#7c3aed]/30" : "bg-white/6"} ${stale ? "opacity-50" : ""}`}
-              >
-                <div className="flex items-center gap-1.5">
-                  <AgentAvatar agent={agent} size={22} />
-                  <span>{agentDisplayName(agent)}</span>
-                </div>
-                <div style={{ color: STATUS_COLOR[status] }}>
-                  {stale ? "Silencieux" : STATUS_LABEL[status]}
-                  {unread[agent.id] ? ` · ${unread[agent.id]}` : ""}
-                </div>
-              </button>
-            );
-          })}
-        </Card>
-
-        {actionsOpen ? (
-          <Card className="pointer-events-auto absolute right-3 top-36 w-56 p-2 text-sm">
-            {Object.entries(ZONE_LABELS).map(([id, label]) => (
-              <button
-                key={id}
-                className="block w-full rounded px-2 py-1 text-left hover:bg-white/8"
-                onClick={() => {
-                  setFocusZone(id);
-                  setActionsOpen(false);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </Card>
         ) : null}
 
-        {demoOpen && demoMode ? <DemoPanel /> : null}
+        {teamOpen ? (
+          <div className="pointer-events-auto absolute right-3 top-16 max-h-[60vh] w-64 overflow-y-auto rounded-2xl border border-white/30 bg-[#f6f1e7]/92 p-2 text-[#2a2118] shadow-sm backdrop-blur-md">
+            {agents.map((agent) => {
+              const live = states[agent.id];
+              const status = live ? effectiveLiveStatus(live.status, live.observedAt, now) : "absent";
+              const stale = !demoMode && isStale(live?.observedAt, staleHours, now);
+              return (
+                <button key={agent.id} onClick={() => selectAgent(agent.id)} className={`mb-1 block w-full rounded-xl px-2 py-1.5 text-left text-xs ${selected === agent.id ? "bg-black/10" : "hover:bg-black/5"}`}>
+                  <div className="flex items-center gap-2">
+                    <AgentAvatar agent={agent} size={22} />
+                    <span>{agentDisplayName(agent)}</span>
+                  </div>
+                  <div style={{ color: STATUS_COLOR[status] }}>{stale ? "Silencieux" : STATUS_LABEL[status]}{unread[agent.id] ? ` · ${unread[agent.id]}` : ""}</div>
+                </button>
+              );
+            })}
+            <div className="mt-1 border-t border-black/10 pt-1">
+              {Object.entries(ZONE_LABELS).map(([id, label]) => (
+                <button
+                  key={id}
+                  className="block w-full rounded-lg px-2 py-1 text-left text-xs hover:bg-black/5"
+                  onClick={() => {
+                    setCameraMode("rooms");
+                    setFocusZone(id);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
-        {!demoMode ? (
-          <Card className="pointer-events-auto absolute right-3 top-28 w-64 p-3">
-            <div className="mb-2 text-sm font-medium">Fil d&apos;activité</div>
-            {events.length === 0 ? <p className="text-xs text-[#93a4bd]">Aucun événement pour le moment.</p> : null}
-            <ScrollArea className="h-64">
+        {activityOpen ? (
+          <div className="pointer-events-auto absolute right-3 top-16 w-72 rounded-2xl border border-white/30 bg-[#f6f1e7]/92 p-3 text-[#2a2118] shadow-sm backdrop-blur-md">
+            <div className="mb-2 text-sm font-medium">Activité</div>
+            {events.length === 0 ? <p className="text-xs text-[#6b5b4b]">Aucun événement pour le moment.</p> : null}
+            <ScrollArea className="h-56">
               <div className="space-y-1 pr-2">
                 {events.slice(0, 12).map((event) => {
                   const agent = agents.find((item) => item.id === event.agentId);
                   return (
-                    <button
-                      key={event.id}
-                      className="block w-full rounded-lg bg-white/6 px-2 py-1.5 text-left text-xs"
-                      onClick={() => event.agentId && selectAgent(event.agentId)}
-                    >
+                    <button key={event.id} className="block w-full rounded-lg px-2 py-1.5 text-left text-xs hover:bg-black/5" onClick={() => event.agentId && selectAgent(event.agentId)}>
                       <div className="font-medium">{agent ? agentDisplayName(agent) : "QG"}</div>
-                      <div className="text-[#93a4bd]">{event.summary || event.kind}</div>
+                      <div className="text-[#6b5b4b]">{event.summary || event.kind}</div>
                     </button>
                   );
                 })}
               </div>
             </ScrollArea>
-          </Card>
+          </div>
         ) : null}
+
+        {demoOpen && demoMode ? <DemoPanel /> : null}
+
+        <div className="pointer-events-auto absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/40 bg-[#f6f1e7]/92 p-1 text-[#2a2118] shadow-sm backdrop-blur-md">
+          {PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              className={`rounded-full px-3 py-1.5 text-xs ${cameraMode === preset.id ? "bg-[#2a2118] text-[#f6f1e7]" : "hover:bg-black/5"}`}
+              onClick={() => {
+                selectAgent(null);
+                setCameraMode(preset.id);
+                setFocusZone(preset.id === "desk" ? "leo" : null);
+              }}
+            >
+              {preset.key} {preset.label}
+            </button>
+          ))}
+          <button className={`rounded-full px-3 py-1.5 text-xs ${parallax ? "bg-[#1f7a45] text-white" : "hover:bg-black/5"}`} onClick={() => setParallax(!parallax)}>
+            Parallaxe
+          </button>
+        </div>
 
         <Dialog open={paletteOpen} onOpenChange={setPaletteOpen}>
           <DialogContent className="p-0">

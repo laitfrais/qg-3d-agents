@@ -87,8 +87,8 @@ export const WALLS: WallSeg[] = [
 
   wall("leo-back", -5.4, -5.5, 5.4, -5.5),
   wall("leo-n", -5.4, -4.2, 5.4, -4.2),
-  wall("leo-s-a", -5.4, 3.2, -1.05, 3.2),
-  wall("leo-s-b", 1.05, 3.2, 5.4, 3.2),
+  wall("leo-s-a", -5.4, 3.2, -2.35, 3.2),
+  wall("leo-s-b", 2.35, 3.2, 5.4, 3.2),
   wall("leo-e-a", 5.4, -5.5, 5.4, -0.7),
   wall("leo-e-b", 5.4, 0.9, 5.4, 5.5),
 

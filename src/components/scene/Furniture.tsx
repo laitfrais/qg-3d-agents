@@ -3,7 +3,8 @@
 import { useGLTF } from "@react-three/drei";
 import { useMemo } from "react";
 import * as THREE from "three";
-import { DESKS, LEO_DESK, WAIT_SLOTS } from "@/lib/office-plan";
+import { DESKS, WAIT_SLOTS } from "@/lib/office-plan";
+import { useQgStore } from "@/lib/store";
 
 function deskTint(id: string, zoneId: string): string | undefined {
   if (zoneId === "vilaoui") return "#312e81";
@@ -69,6 +70,12 @@ function Fitted({
   );
 }
 
+function LeoChair() {
+  const deskView = useQgStore((state) => state.cameraMode === "desk");
+  if (deskView) return null;
+  return <Fitted url="/models/furniture/chairdesk.glb" height={1.12} position={[0, 0, -2.72]} rotationY={0} tint="#3f2a1d" />;
+}
+
 export function Furniture() {
   return (
     <group>
@@ -101,13 +108,7 @@ export function Furniture() {
         </group>
       ))}
 
-      <Fitted url="/models/furniture/desk.glb" height={0.8} position={[LEO_DESK.x, 0, LEO_DESK.z]} rotationY={LEO_DESK.rotY} tint="#7a4e2a" />
-      <Fitted url="/models/furniture/chairdesk.glb" height={1.12} position={[0, 0, -2.62]} rotationY={0} tint="#3f2a1d" />
-      <Fitted url="/models/furniture/computerscreen.glb" height={0.46} position={[-0.55, 0.8, -1.72]} />
-      <Fitted url="/models/furniture/computerscreen.glb" height={0.46} position={[0.15, 0.8, -1.72]} />
-      <Fitted url="/models/furniture/computerkeyboard.glb" height={0.045} position={[-0.15, 0.8, -1.48]} />
-      <Fitted url="/models/furniture/laptop.glb" height={0.24} position={[0.72, 0.8, -1.55]} />
-      <Fitted url="/models/furniture/lampsquaretable.glb" height={0.42} position={[-0.95, 0.8, -2.05]} />
+      <LeoChair />
 
       <Fitted url="/models/furniture/rugrectangle.glb" width={3.4} position={[0, 0.015, -1.7]} tint="#8a6236" />
       <Fitted url="/models/furniture/ruground.glb" width={1.7} position={[0, 0.02, -0.45]} tint="#d6b25e" />

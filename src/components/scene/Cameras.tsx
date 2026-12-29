@@ -7,9 +7,16 @@ import * as THREE from "three";
 import { WALL_BOXES, pointInAabb, ZONE_FOCUS } from "@/lib/building-plan";
 import { FIRST_PERSON_OBSTACLES } from "@/lib/office-plan";
 import { getRuntime } from "@/lib/office-sim";
-import { useQgStore } from "@/lib/store";
+import { useQgStore, type CameraMode } from "@/lib/store";
 
 const keys = new Set<string>();
+
+const PRESETS: Record<Exclude<CameraMode, "fpv">, { position: [number, number, number]; target: [number, number, number]; fov: number }> = {
+  desk: { position: [-0.08, 1.7, -3.58], target: [0.02, 0.74, 0.35], fov: 54 },
+  rooms: { position: [7.2, 9.4, 8.6], target: [0, 0.6, -0.4], fov: 46 },
+  openspace: { position: [0.4, 5.8, 13.6], target: [0, 0.9, 3.4], fov: 50 },
+  command: { position: [0, 26, 18], target: [0, 0.4, 0], fov: 42 },
+};
 
 function blocked(x: number, z: number): boolean {
   const boxes = [...WALL_BOXES, ...FIRST_PERSON_OBSTACLES];
@@ -18,72 +25,104 @@ function blocked(x: number, z: number): boolean {
 
 export function CameraRig() {
   const mode = useQgStore((state) => state.cameraMode);
-  return mode === "fpv" ? <FirstPersonCamera /> : <AerialCamera />;
+  return mode === "fpv" ? <FirstPersonCamera /> : <PresetCamera />;
 }
 
-function AerialCamera() {
+function PresetCamera() {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
-  const { camera } = useThree();
+  const { camera, gl } = useThree();
+  const mode = useQgStore((state) => state.cameraMode);
+  const parallax = useQgStore((state) => state.parallax);
   const selected = useQgStore((state) => state.selectedAgentId);
   const focusZone = useQgStore((state) => state.focusZone);
-  const goal = useRef(new THREE.Vector3(0, 0.4, -0.4));
-  const camGoal = useRef(new THREE.Vector3(6.4, 7.6, 7.2));
-  const lastFocus = useRef<string | null>("leo");
-  const settling = useRef(true);
+  const pointer = useRef({ x: 0, y: 0 });
+  const goalPos = useRef(new THREE.Vector3(...PRESETS.desk.position));
+  const goalTarget = useRef(new THREE.Vector3(...PRESETS.desk.target));
+  const settled = useRef(false);
+  const lastKey = useRef("");
 
   useEffect(() => {
-    camera.position.set(6.4, 7.6, 7.2);
-    camera.lookAt(0, 0.4, -0.4);
-  }, [camera]);
+    const onMove = (event: PointerEvent) => {
+      const rect = gl.domElement.getBoundingClientRect();
+      pointer.current.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.current.y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+    };
+    gl.domElement.addEventListener("pointermove", onMove);
+    return () => gl.domElement.removeEventListener("pointermove", onMove);
+  }, [gl]);
+
+  useEffect(() => {
+    const preset = PRESETS[mode === "fpv" ? "desk" : mode];
+    camera.position.set(...preset.position);
+    camera.lookAt(...preset.target);
+  }, [camera, mode]);
 
   useFrame((_, dt) => {
-    const orbit = controls.current;
-    if (!orbit) return;
-    const focusKey = selected ?? focusZone ?? "overview";
-    if (selected) {
+    const presetMode = mode === "fpv" ? "desk" : mode;
+    const preset = PRESETS[presetMode];
+    const focusKey = `${presetMode}:${selected ?? ""}:${focusZone ?? ""}`;
+    if (focusKey !== lastKey.current) {
+      lastKey.current = focusKey;
+      settled.current = false;
+    }
+
+    if (selected && presetMode !== "desk") {
       const runtime = getRuntime(selected);
-      if (runtime?.visible) goal.current.set(runtime.x, 0.8, runtime.z);
-    } else if (focusZone && ZONE_FOCUS[focusZone]) {
-      goal.current.set(ZONE_FOCUS[focusZone].x, 0.5, ZONE_FOCUS[focusZone].z);
+      if (runtime?.visible) {
+        goalTarget.current.set(runtime.x, 0.9, runtime.z);
+        goalPos.current.set(runtime.x + 4.2, 5.2, runtime.z + 4.6);
+      }
+    } else if (focusZone && ZONE_FOCUS[focusZone] && presetMode !== "desk" && presetMode !== "command") {
+      const focus = ZONE_FOCUS[focusZone];
+      goalTarget.current.set(focus.x, 0.6, focus.z);
+      goalPos.current.set(focus.x + 6.4, 7.2, focus.z + 7.1);
     } else {
-      goal.current.set(0, 0.4, 1.5);
+      goalPos.current.set(...preset.position);
+      goalTarget.current.set(...preset.target);
     }
 
-    if (focusKey !== lastFocus.current) {
-      lastFocus.current = focusKey;
-      settling.current = true;
-      const tight = focusZone === "leo" && !selected;
-      const dist = tight ? 8.2 : selected ? 9 : focusZone ? 12 : 28;
-      camGoal.current.set(goal.current.x + dist * 0.72, tight ? 7.4 : dist * 0.72, goal.current.z + dist * 0.78);
+    if (presetMode === "desk" && parallax) {
+      goalPos.current.x += pointer.current.x * 0.18;
+      goalPos.current.y += -pointer.current.y * 0.08;
+      goalTarget.current.x += pointer.current.x * 0.35;
+      goalTarget.current.y += -pointer.current.y * 0.12;
     }
 
-    const blend = 1 - Math.exp(-dt * 3);
-    orbit.target.lerp(goal.current, blend);
-    if (settling.current) {
-      camera.position.lerp(camGoal.current, blend * 0.85);
-      if (camera.position.distanceTo(camGoal.current) < 0.08) settling.current = false;
+    const blend = 1 - Math.exp(-dt * (settled.current ? 4 : 3.2));
+    if (!settled.current || presetMode === "desk") {
+      camera.position.lerp(goalPos.current, blend);
+      if (camera.position.distanceTo(goalPos.current) < 0.04) settled.current = true;
     }
-    orbit.update();
+    const orbit = controls.current;
+    if (orbit) {
+      orbit.target.lerp(goalTarget.current, blend);
+      orbit.update();
+    } else {
+      camera.lookAt(goalTarget.current);
+    }
   });
 
+  const orbit = mode !== "desk";
   return (
     <OrbitControls
       ref={controls}
+      enabled={orbit}
       enableDamping
       dampingFactor={0.08}
+      enablePan={orbit}
       maxPolarAngle={Math.PI / 2.15}
-      minDistance={5}
+      minDistance={4}
       maxDistance={70}
-      target={[0, 0.4, -0.4]}
+      target={PRESETS[mode === "fpv" ? "desk" : mode].target}
     />
   );
 }
 
 function FirstPersonCamera() {
   const { camera, gl } = useThree();
-  const yaw = useRef(Math.PI);
-  const pitch = useRef(0);
-  const pos = useRef(new THREE.Vector3(0, 1.65, 4.6));
+  const yaw = useRef(0);
+  const pitch = useRef(-0.08);
+  const pos = useRef(new THREE.Vector3(0, 1.55, -2.7));
 
   useEffect(() => {
     camera.position.copy(pos.current);
@@ -129,14 +168,13 @@ function FirstPersonCamera() {
     const nextZ = pos.current.z + dz;
     if (!blocked(nextX, pos.current.z)) pos.current.x = nextX;
     if (!blocked(pos.current.x, nextZ)) pos.current.z = nextZ;
-    pos.current.y = 1.65;
+    pos.current.y = 1.55;
     camera.position.copy(pos.current);
-    const look = new THREE.Vector3(
+    camera.lookAt(
       pos.current.x + Math.sin(yaw.current) * Math.cos(pitch.current),
       pos.current.y + Math.sin(pitch.current),
       pos.current.z + Math.cos(yaw.current) * Math.cos(pitch.current),
     );
-    camera.lookAt(look);
   });
 
   return null;
