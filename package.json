@@ -10,7 +10,8 @@
     "test:nav": "npx --yes tsx scripts/test-nav.ts",
     "test:ingest": "npx --yes tsx scripts/test-ingest.ts",
     "test:layout": "npx --yes tsx scripts/test-layout.ts",
-    "test": "npm run test:nav && npm run test:ingest && npm run test:layout"
+    "test:chat": "npx --yes tsx scripts/test-chat.ts",
+    "test": "npm run test:nav && npm run test:ingest && npm run test:layout && npm run test:chat"
   },
   "dependencies": {
     "@radix-ui/react-avatar": "^1.3.7",

@@ -96,10 +96,10 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
   const [agentsRes, statesRes, messagesRes, eventsRes, validationsRes, leoRes, liveRes, inboxRes] = await Promise.all([
     supabase.from("agents").select("id, external_id, provider, name, role_label, short_role, avatar_url, zone_id, desk_slot").eq("world_id", worldId).eq("active", true),
     supabase.from("agent_state").select("*").eq("world_id", worldId),
-    supabase.from("agent_messages").select("*").eq("world_id", worldId).order("created_at", { ascending: true }).limit(400),
+    supabase.from("agent_messages").select("*").eq("world_id", worldId).order("created_at", { ascending: false }).limit(400),
     supabase.from("events").select("id, agent_id, kind, payload, occurred_at").eq("world_id", worldId).order("occurred_at", { ascending: false }).limit(40),
     supabase.from("validations").select("*").eq("world_id", worldId).order("created_at", { ascending: false }).limit(80),
-    supabase.from("leo_messages").select("*").eq("world_id", worldId).order("created_at", { ascending: true }).limit(200),
+    supabase.from("leo_messages").select("*").eq("world_id", worldId).order("created_at", { ascending: false }).limit(200),
     supabase.from("live_data").select("key, payload").eq("world_id", worldId),
     supabase.from("inbox_items").select("*").eq("world_id", worldId).neq("status", "answered").order("received_at", { ascending: true }).limit(200),
   ]);
@@ -140,7 +140,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     seenAt: row.seen_at ? String(row.seen_at) : null,
   }));
 
-  const messages: ChatMessage[] = (messagesRes.data ?? []).map((row) => ({
+  const messages: ChatMessage[] = [...(messagesRes.data ?? [])].reverse().map((row) => ({
     id: String(row.id),
     agentId: String(row.agent_id),
     role: row.role === "user" ? "user" : "assistant",
@@ -169,7 +169,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
 
   const leoMessages: LeoMessage[] = leoRes.error
     ? []
-    : (leoRes.data ?? []).map((row) => mapLeoMessage(row as Record<string, unknown>));
+    : [...(leoRes.data ?? [])].reverse().map((row) => mapLeoMessage(row as Record<string, unknown>));
 
   // The table may not exist yet (migration not applied): the board is then empty.
   const inbox: InboxItem[] = inboxRes.error

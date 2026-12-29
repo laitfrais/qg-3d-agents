@@ -98,7 +98,7 @@ type QgState = {
   setLoadError: (error: string | null) => void;
   ingestMessage: (message: ChatMessage, replaySignals: boolean) => void;
   setAgentStatus: (agentId: string, status: AgentStatus, summary?: string) => void;
-  sendLocalChat: (agentId: string, content: string) => void;
+  sendLocalChat: (agentId: string, content: string) => string;
   simulateReply: (agentId: string, content: string) => void;
   triggerContact: (from: string, to: string[], summary: string) => void;
   triggerAction: (agentId: string, type: string) => void;
@@ -107,7 +107,7 @@ type QgState = {
   openDesk: (panel: DeskPanel) => void;
   answerSpeaker: (action: "approve" | "reject" | "answer", body: string) => Promise<void>;
   decideValidation: (id: string, status: "approved" | "rejected" | "changes_requested", comment: string) => Promise<void>;
-  sendGrokChat: (body: string) => Promise<void>;
+  sendGrokChat: (body: string) => Promise<string>;
   voiceListening: boolean;
   voiceTranscript: string;
   voiceTargetId: string | null;
@@ -422,6 +422,7 @@ export const useQgStore = create<QgState>((set, get) => ({
         `Bien reçu. Je m'en occupe et je reviens vers toi.\n\n> ${content.slice(0, 280)}`,
       );
     }, 1400);
+    return message.id;
   },
 
   simulateReply: (agentId, content) => {
@@ -524,7 +525,7 @@ export const useQgStore = create<QgState>((set, get) => ({
 
   sendGrokChat: async (body) => {
     const text = body.trim();
-    if (!text) return;
+    if (!text) return "";
     const message: LeoMessage = {
       id: `grok-${Date.now()}`,
       targetAgentId: null,
@@ -559,6 +560,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       }, 900);
     }
     set({ leoMessages: [...get().leoMessages, message] });
+    return message.id;
   },
 
   setVoiceLive: (listening, transcript) =>

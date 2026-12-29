@@ -1,5 +1,6 @@
 "use client";
 
+import { refreshThreads } from "./chat-store";
 import type { InboxItem } from "./inbox";
 import { useQgStore } from "./store";
 import { normalizeStatus } from "./status";
@@ -88,9 +89,12 @@ export function startRealtime(): () => void {
       const row = JSON.parse((event as MessageEvent).data) as Record<string, unknown>;
       const mapped = mapMessage(row);
       if (mapped.agentId) useQgStore.getState().ingestMessage(mapped, false);
+      refreshThreads();
     });
+    source.addEventListener("chat", () => refreshThreads());
     source.addEventListener("refresh", () => {
       void loadWorld();
+      refreshThreads();
     });
     source.onerror = () => {
       source?.close();

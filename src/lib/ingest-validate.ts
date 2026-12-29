@@ -1,5 +1,7 @@
 /** Validation stricte des rapports d'agents. Aucune donnée sensible. */
 
+import { CHAT_MAX_ATTACHMENTS, CHAT_MAX_BODY, CHAT_MAX_FILE_BYTES, cleanFileName, cleanMime } from "./chat";
+
 export const STATUS_FROM_LABEL: Record<string, string> = {
   Disponible: "waiting_work",
   "En cours": "working",
@@ -14,7 +16,6 @@ export const ALLOWED_STATUS_LABELS = Object.keys(STATUS_FROM_LABEL);
 
 const ALLOWED_KEYS = new Set(["agent", "status", "summary", "link", "idempotency_key", "question", "type"]);
 const VALIDATION_KEYS = new Set(["type", "agent", "title", "summary", "link", "kind", "idempotency_key"]);
-const GROK_KEYS = new Set(["type", "in_reply_to", "body"]);
 const KINDS = new Set(["mail", "facture", "document", "autre"]);
 
 const FORBIDDEN_KEY = /(student|eleve|élève|grade|note|iban|bank|banque|rib|bic|salary|salaire|password|secret|token|card|carte|ssn|email|telephone|phone)/i;
@@ -74,10 +75,7 @@ export type IngestValidationDoc = {
   idempotencyKey: string | null;
 };
 
-export type IngestGrokReply = {
-  inReplyTo: string;
-  body: string;
-};
+export type IngestGrokReply = ChatContent & { inReplyTo: string };
 
 export type IngestValidation =
   | { ok: true; report: IngestReport }
@@ -142,26 +140,12 @@ export function validateValidationPayload(body: unknown): { ok: true; report: In
   };
 }
 
-export function validateGrokReplyPayload(body: unknown): { ok: true; report: IngestGrokReply } | { ok: false; error: string } {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, error: "payload_invalide" };
-  const record = body as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (!GROK_KEYS.has(key) || FORBIDDEN_KEY.test(key)) return { ok: false, error: "champ_interdit" };
-  }
-  const inReplyTo = typeof record.in_reply_to === "string" ? record.in_reply_to.trim() : "";
-  if (!UUID.test(inReplyTo)) return { ok: false, error: "reponse_invalide" };
-  const text = typeof record.body === "string" ? record.body.trim() : "";
-  if (!text || text.length > 4000) return { ok: false, error: "corps_invalide" };
-  if (sensitive(text)) return { ok: false, error: "donnee_sensible" };
-  return { ok: true, report: { inReplyTo, body: text } };
-}
-
 export function validateIngestPayload(body: unknown): IngestValidation {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { ok: false, error: "payload_invalide" };
   }
   const record = body as Record<string, unknown>;
-  if (record.type === "validation" || record.type === "grok_reply" || INBOX_TYPES.has(String(record.type))) {
+  if (record.type === "validation" || Object.hasOwn(CHAT_KEYS, String(record.type)) || INBOX_TYPES.has(String(record.type))) {
     return { ok: false, error: "type_dedie" };
   }
   for (const key of Object.keys(record)) {
@@ -327,4 +311,132 @@ export function safeAvatarUrl(value: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/* --- Chat : réponses avec pièces jointes --- */
+
+const CHAT_KEYS: Record<string, Set<string>> = {
+  chat_reply: new Set(["type", "body", "attachments", "attachment_ids", "duration_ms", "transcript"]),
+  grok_reply: new Set(["type", "in_reply_to", "body", "attachments", "attachment_ids", "duration_ms", "transcript"]),
+  chat_upload_url: new Set(["type", "name", "mime", "size"]),
+  chat_attachments_get: new Set(["type", "message_id"]),
+};
+const CHAT_FILE_KEYS = new Set(["name", "mime", "data_base64"]);
+const CHAT_READERS = new Set([HECTOR_ID, "70db99e2-8381-45a5-8a2c-166aba0f54ec"]);
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** Requête entière, puis total décodé des fichiers en base64 ; au-delà : chat_upload_url. */
+export const INGEST_MAX_REQUEST_BYTES = 6 * 1024 * 1024;
+export const CHAT_MAX_INLINE_BYTES = 4 * 1024 * 1024;
+
+export type ChatInlineFile = { name: string; mime: string; data: string; size: number };
+
+export type ChatContent = {
+  body: string;
+  files: ChatInlineFile[];
+  attachmentIds: string[];
+  durationMs: number | null;
+  transcript: string | null;
+};
+
+type Checked<T> = { ok: true; report: T } | { ok: false; error: string };
+
+function chatRecord(body: unknown, type: string): Checked<Record<string, unknown>> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, error: "payload_invalide" };
+  const record = body as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!CHAT_KEYS[type].has(key) || FORBIDDEN_KEY.test(key)) return { ok: false, error: "champ_interdit" };
+  }
+  if (record.type !== undefined && record.type !== type) return { ok: false, error: "type_invalide" };
+  return { ok: true, report: record };
+}
+
+function parseInlineFile(value: unknown): Checked<ChatInlineFile> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "fichier_invalide" };
+  const item = value as Record<string, unknown>;
+  for (const key of Object.keys(item)) {
+    if (!CHAT_FILE_KEYS.has(key)) return { ok: false, error: "champ_interdit" };
+  }
+  if (typeof item.name !== "string" || !item.name.trim()) return { ok: false, error: "nom_invalide" };
+  const data = typeof item.data_base64 === "string" ? item.data_base64 : "";
+  if (data.length > INGEST_MAX_REQUEST_BYTES) return { ok: false, error: "fichier_trop_gros" };
+  if (data.length % 4 !== 0 || !BASE64.test(data)) return { ok: false, error: "base64_invalide" };
+  const size = (data.length / 4) * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+  return { ok: true, report: { name: cleanFileName(item.name), mime: cleanMime(item.mime), data, size } };
+}
+
+/** Partie commune à chat_reply et grok_reply : texte et/ou fichiers. */
+function parseChatContent(record: Record<string, unknown>): Checked<ChatContent> {
+  if (record.body != null && typeof record.body !== "string") return { ok: false, error: "corps_invalide" };
+  const body = typeof record.body === "string" ? record.body.trim() : "";
+  if (body.length > CHAT_MAX_BODY) return { ok: false, error: "corps_invalide" };
+  const rawFiles = record.attachments ?? [];
+  const rawIds = record.attachment_ids ?? [];
+  if (!Array.isArray(rawFiles) || !Array.isArray(rawIds) || rawFiles.length + rawIds.length > CHAT_MAX_ATTACHMENTS) {
+    return { ok: false, error: "liste_invalide" };
+  }
+  if (!rawIds.every((id) => typeof id === "string" && UUID.test(id)) || new Set(rawIds).size !== rawIds.length) {
+    return { ok: false, error: "piece_jointe_invalide" };
+  }
+  const files: ChatInlineFile[] = [];
+  for (const value of rawFiles) {
+    const parsed = parseInlineFile(value);
+    if (!parsed.ok) return parsed;
+    files.push(parsed.report);
+  }
+  if (files.reduce((sum, file) => sum + file.size, 0) > CHAT_MAX_INLINE_BYTES) return { ok: false, error: "fichier_trop_gros" };
+  if (!body && files.length === 0 && rawIds.length === 0) return { ok: false, error: "corps_invalide" };
+  let durationMs: number | null = null;
+  if (record.duration_ms != null) {
+    const value = record.duration_ms;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value >= 3_600_000) {
+      return { ok: false, error: "duree_invalide" };
+    }
+    durationMs = value;
+  }
+  let transcript: string | null = null;
+  if (record.transcript != null && record.transcript !== "") {
+    if (typeof record.transcript !== "string" || record.transcript.trim().length > CHAT_MAX_BODY) {
+      return { ok: false, error: "transcription_invalide" };
+    }
+    transcript = record.transcript.trim() || null;
+  }
+  if (sensitive(body) || (transcript && sensitive(transcript))) return { ok: false, error: "donnee_sensible" };
+  return { ok: true, report: { body, files, attachmentIds: rawIds as string[], durationMs, transcript } };
+}
+
+export function validateChatReplyPayload(body: unknown): Checked<ChatContent> {
+  const record = chatRecord(body, "chat_reply");
+  return record.ok ? parseChatContent(record.report) : record;
+}
+
+export function validateGrokReplyPayload(body: unknown): Checked<IngestGrokReply> {
+  const record = chatRecord(body, "grok_reply");
+  if (!record.ok) return record;
+  const inReplyTo = typeof record.report.in_reply_to === "string" ? record.report.in_reply_to.trim() : "";
+  if (!UUID.test(inReplyTo)) return { ok: false, error: "reponse_invalide" };
+  const content = parseChatContent(record.report);
+  return content.ok ? { ok: true, report: { inReplyTo, ...content.report } } : content;
+}
+
+export function validateChatUploadPayload(body: unknown): Checked<{ name: string; mime: string; size: number }> {
+  const record = chatRecord(body, "chat_upload_url");
+  if (!record.ok) return record;
+  const { name, mime, size } = record.report;
+  if (typeof name !== "string" || !name.trim() || name.length > 500) return { ok: false, error: "nom_invalide" };
+  if (typeof size !== "number" || !Number.isInteger(size) || size <= 0) return { ok: false, error: "taille_invalide" };
+  if (size > CHAT_MAX_FILE_BYTES) return { ok: false, error: "fichier_trop_gros" };
+  return { ok: true, report: { name: cleanFileName(name), mime: cleanMime(mime), size } };
+}
+
+export function validateChatAttachmentsGetPayload(body: unknown): Checked<{ messageId: string }> {
+  const record = chatRecord(body, "chat_attachments_get");
+  if (!record.ok) return record;
+  const messageId = typeof record.report.message_id === "string" ? record.report.message_id.trim() : "";
+  if (!UUID.test(messageId)) return { ok: false, error: "message_invalide" };
+  return { ok: true, report: { messageId } };
+}
+
+/** Seuls Grok Bot (le relais) et Hector peuvent lire les fichiers d'un message. */
+export function canReadChatAttachments(agentKey: string): boolean {
+  return CHAT_READERS.has(agentKey);
 }

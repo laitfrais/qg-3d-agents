@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Envoie vers l'Edge Function ingest : statut, dossier, réponse Grok Bot ou liste d'attente.
+"""Envoie vers l'Edge Function ingest : statut, dossier, réponse (avec fichiers) ou liste d'attente.
 
 Liste « Ils attendent ta réponse » (token d'Hector par défaut, ou --agent <Grok Bot>) :
   report.py --inbox-upsert-json FICHIER    tableau JSON d'éléments, ou {"items": [...]} (- pour stdin)
@@ -8,6 +8,11 @@ Liste « Ils attendent ta réponse » (token d'Hector par défaut, ou --agent <G
       marque répondu tout ce qui, dans SOURCE, n'est plus dans --pending
       (--pending sans clé : plus personne n'attend)
 
+Conversation avec Léo (token de l'agent ; celui de Grok Bot écrit dans son fil) :
+  report.py --chat-reply --to-leo --body "..." [--attach FICHIER ...]
+      [--transcript "..."] [--duration-ms N]
+      25 Mo par fichier, 10 fichiers. Les petits partent en base64, les autres par URL signée.
+
 Élément : source, external_key, person_name, subject (80 max), received_at (ISO 8601),
 et en option avatar_url, permalink.
 """
@@ -15,7 +20,9 @@ et en option avatar_url, permalink.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import mimetypes
 import os
 import sys
 import urllib.error
@@ -34,6 +41,13 @@ KINDS = ("mail", "facture", "document", "autre")
 GROK_BOT_ID = "70db99e2-8381-45a5-8a2c-166aba0f54ec"
 HECTOR_ID = "e8647bea-acaa-48eb-b05f-8ce95ced5caa"
 SOURCES = ("slack", "discord", "whatsapp", "autre")
+# Mêmes limites que la fonction ingest.
+MAX_FILE_BYTES = 25 * 1024 * 1024
+MAX_ATTACHMENTS = 10
+INLINE_FILE_BYTES = 1024 * 1024
+INLINE_TOTAL_BYTES = 4 * 1024 * 1024
+# Publique par conception (voir src/lib/supabase-public.ts) : exigée par la passerelle Storage.
+PUBLISHABLE_KEY = "sb_publishable_hdGjyn9qhoI0PZZKrlCx2A_G8JDMwns"
 
 
 def token_for(agent: str) -> str:
@@ -53,7 +67,8 @@ def token_for(agent: str) -> str:
     sys.exit(2)
 
 
-def post(payload: dict, agent: str) -> None:
+def call(payload: dict, agent: str) -> str:
+    """Envoie à ingest et renvoie le corps brut de la réponse ; quitte en cas d'erreur."""
     ingest_url = os.environ.get("QG_INGEST_URL", "").strip()
     if not ingest_url:
         sys.stderr.write("QG_INGEST_URL manquant.\n")
@@ -68,9 +83,8 @@ def post(payload: dict, agent: str) -> None:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            raw = response.read().decode("utf-8")
-            print(raw if raw else json.dumps({"ok": True}))
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.read().decode("utf-8")
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="replace")
         sys.stderr.write(f"Erreur HTTP {error.code}: {detail}\n")
@@ -78,6 +92,87 @@ def post(payload: dict, agent: str) -> None:
     except urllib.error.URLError as error:
         sys.stderr.write(f"Edge Function injoignable : {error.reason}\n")
         sys.exit(1)
+
+
+def post(payload: dict, agent: str) -> None:
+    raw = call(payload, agent)
+    print(raw if raw else json.dumps({"ok": True}))
+
+
+def upload_signed(path: str, name: str, mime: str, size: int, agent: str) -> str:
+    """Demande une URL signée, y envoie le fichier et renvoie l'identifiant de la pièce jointe."""
+    slot = json.loads(call({"type": "chat_upload_url", "name": name, "mime": mime, "size": size}, agent))
+    with open(path, "rb") as handle:
+        data = handle.read()
+    request = urllib.request.Request(
+        slot["signed_url"],
+        data=data,
+        method="PUT",
+        headers={
+            "Content-Type": mime,
+            "apikey": os.environ.get("QG_SUPABASE_PUBLISHABLE_KEY", "").strip() or PUBLISHABLE_KEY,
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=300):
+            pass
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        sys.stderr.write(f"Envoi de {name} refusé ({error.code}) : {detail}\n")
+        sys.exit(1)
+    except urllib.error.URLError as error:
+        sys.stderr.write(f"Storage injoignable : {error.reason}\n")
+        sys.exit(1)
+    return str(slot["attachment_id"])
+
+
+def chat_reply(args: argparse.Namespace) -> None:
+    agent = args.agent or ""
+    paths = args.attach or []
+    if not args.to_leo:
+        sys.stderr.write("--chat-reply exige --to-leo.\n")
+        sys.exit(2)
+    if not (args.body or "").strip() and not paths:
+        sys.stderr.write("--chat-reply exige --body ou --attach.\n")
+        sys.exit(2)
+    if len(paths) > MAX_ATTACHMENTS:
+        sys.stderr.write(f"{MAX_ATTACHMENTS} fichiers maximum.\n")
+        sys.exit(2)
+    # Tout est vérifié avant le premier envoi.
+    files = []
+    for path in paths:
+        if not os.path.isfile(path):
+            sys.stderr.write(f"Fichier introuvable : {path}\n")
+            sys.exit(2)
+        size = os.path.getsize(path)
+        if size == 0 or size > MAX_FILE_BYTES:
+            sys.stderr.write(f"Fichier vide ou de plus de 25 Mo : {path}\n")
+            sys.exit(2)
+        name = os.path.basename(path)
+        files.append((path, name, mimetypes.guess_type(name)[0] or "application/octet-stream", size))
+
+    inline, uploaded, total = [], [], 0
+    for path, name, mime, size in files:
+        if size <= INLINE_FILE_BYTES and total + size <= INLINE_TOTAL_BYTES:
+            total += size
+            with open(path, "rb") as handle:
+                data = base64.b64encode(handle.read()).decode("ascii")
+            inline.append({"name": name, "mime": mime, "data_base64": data})
+        else:
+            uploaded.append(upload_signed(path, name, mime, size, agent))
+
+    payload: dict = {"type": "chat_reply"}
+    if args.body:
+        payload["body"] = args.body
+    if inline:
+        payload["attachments"] = inline
+    if uploaded:
+        payload["attachment_ids"] = uploaded
+    if args.transcript:
+        payload["transcript"] = args.transcript
+    if args.duration_ms is not None:
+        payload["duration_ms"] = args.duration_ms
+    post(payload, agent)
 
 
 def read_items(path: str) -> list:
@@ -134,6 +229,11 @@ def main() -> None:
     parser.add_argument("--grok-reply", action="store_true")
     parser.add_argument("--in-reply-to")
     parser.add_argument("--body")
+    parser.add_argument("--chat-reply", action="store_true", help="répondre à Léo dans la conversation")
+    parser.add_argument("--to-leo", action="store_true", help="destinataire de --chat-reply")
+    parser.add_argument("--attach", nargs="+", action="extend", metavar="FICHIER", help="fichiers joints")
+    parser.add_argument("--transcript", help="transcription d'un fichier audio joint")
+    parser.add_argument("--duration-ms", type=int, help="durée d'un fichier audio joint")
     parser.add_argument("--inbox-upsert-json", metavar="FICHIER", help="personnes en attente de réponse (JSON)")
     parser.add_argument("--inbox-resolve", nargs="+", metavar="CLE", help="messages auxquels Léo a répondu")
     parser.add_argument("--inbox-sync", choices=SOURCES, help="source à resynchroniser avec --pending")
@@ -144,6 +244,13 @@ def main() -> None:
     if inbox is not None:
         post(inbox, args.agent or HECTOR_ID)
         return
+
+    if args.chat_reply:
+        chat_reply(args)
+        return
+    if args.to_leo or args.attach or args.transcript or args.duration_ms is not None:
+        sys.stderr.write("--to-leo, --attach, --transcript et --duration-ms s'utilisent avec --chat-reply.\n")
+        sys.exit(2)
 
     if args.grok_reply:
         if not args.in_reply_to or not args.body:

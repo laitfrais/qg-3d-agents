@@ -2,7 +2,7 @@ import { requireIdentity } from "../../../../../cursor/identity";
 import { chatSendSchema } from "@/lib/types";
 import { ingestKeyAuthorized } from "@/lib/server/auth";
 import { getServiceClient, resolveWorldId } from "@/lib/server/supabase";
-import { deliverWebhook, webhookTargetSafe } from "@/lib/server/webhook";
+import { notifyAgent } from "@/lib/server/agent-webhook";
 
 const lastSent = new Map<string, number>();
 
@@ -51,38 +51,15 @@ export async function POST(request: Request) {
     return Response.json({ error: "write_failed" }, { status: 500 });
   }
 
-  let webhook = process.env.WEBHOOK_FALLBACK_URL?.trim() ?? "";
-  const { data } = await supabase
-    .from("agent_webhooks")
-    .select("url")
-    .eq("world_id", resolvedWorld)
-    .eq("agent_id", agentId)
-    .maybeSingle();
-  if (data?.url) webhook = String(data.url);
-
-  if (!webhook || !(await webhookTargetSafe(webhook))) {
-    return Response.json({ ok: true, delivered: false, messageId: inserted?.id ?? null });
-  }
-
-  const payload = {
+  const result = await notifyAgent(supabase, resolvedWorld, agentId, {
     agent_id: agentId,
     message: content,
     images: attachments ?? [],
     message_id: inserted?.id ?? null,
     reply_command: "chat-reply",
-  };
-  const direct = await deliverWebhook(webhook, payload);
-  if (direct === "timeout") {
-    return Response.json({ ok: true, delivered: false, reason: "timeout" });
-  }
-  if (direct !== "ok") {
-    const fallback = process.env.WEBHOOK_FALLBACK_URL?.trim() ?? "";
-    if (fallback && fallback !== webhook && (await webhookTargetSafe(fallback))) {
-      const relay = await deliverWebhook(fallback, payload);
-      return Response.json({ ok: true, delivered: relay === "ok", fallback: true });
-    }
-  }
-  return Response.json({ ok: true, delivered: direct === "ok" });
+  });
+  const messageId = inserted?.id ?? null;
+  return Response.json({ ok: true, messageId, ...result });
 }
 
 export async function GET(request: Request) {

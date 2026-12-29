@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Mic, RotateCcw } from "lucide-react";
 import { agentDisplayName } from "@/lib/display";
+import { GROK_BOT_ID } from "@/lib/ids";
 import { speakerAgentId, waitingAgentIds } from "@/lib/office-sim";
 import { speakFrench, speechRecognitionAvailable, startDictation, stopSpeech } from "@/lib/speech";
 import { useQgStore } from "@/lib/store";
@@ -227,10 +228,23 @@ function GrokChat() {
   const sendGrokChat = useQgStore((state) => state.sendGrokChat);
   const [draft, setDraft] = useState("");
   const [listening, setListening] = useState(false);
+  const openDesk = useQgStore((state) => state.openDesk);
+  const selectAgent = useQgStore((state) => state.selectAgent);
 
   return (
     <div className="flex h-[calc(78vh-9rem)] flex-col">
-      <ScrollArea className="flex-1">
+      <Button
+        size="sm"
+        variant="outline"
+        className="mx-4 mt-2 self-start"
+        onClick={() => {
+          openDesk(null);
+          selectAgent(GROK_BOT_ID);
+        }}
+      >
+        Ouvrir la conversation
+      </Button>
+      <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-2 px-4 py-3 text-sm">
           {messages.length === 0 ? <p className="text-[#93a4bd]">Écrire ou dicter un message à Grok Bot.</p> : null}
           {messages.map((message) => (

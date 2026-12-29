@@ -64,6 +64,16 @@ export async function GET(request: Request) {
         )
         .subscribe();
 
+      // Canal à part, comme ci-dessus : la table n'existe qu'après la migration chat.
+      const chatChannel = supabase
+        .channel(`qg-server-chat-${worldId}`)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "chat_attachments", filter: `world_id=eq.${worldId}` },
+          () => send("chat", { reason: "attachment" }),
+        )
+        .subscribe();
+
       const heartbeat = setInterval(() => send("ping", { t: Date.now() }), 15000);
       const close = () => {
         if (closed) return;
@@ -71,6 +81,7 @@ export async function GET(request: Request) {
         clearInterval(heartbeat);
         void supabase.removeChannel(channel);
         void supabase.removeChannel(inboxChannel);
+        void supabase.removeChannel(chatChannel);
         try {
           controller.close();
         } catch {

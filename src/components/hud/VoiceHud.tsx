@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Mic } from "lucide-react";
+import { ATTACHMENT_PLACEHOLDER } from "@/lib/chat";
 import { speakFrench, speechRecognitionAvailable, startPushToTalk, stopSpeech } from "@/lib/speech";
 import { useQgStore } from "@/lib/store";
 
@@ -137,7 +138,8 @@ export function VoiceReplies() {
     const latest = replies[replies.length - 1];
     if (latest && spokenKeys[`grok:${latest.id}`] !== latest.body) {
       markVoiceSpoken(`grok:${latest.id}`, latest.body);
-      speakFrench(latest.body, "grok-bot");
+      // Un envoi de fichiers seuls n'a rien à dire.
+      if (latest.body !== ATTACHMENT_PLACEHOLDER) speakFrench(latest.body, "grok-bot");
       useQgStore.setState({
         voiceTargetId: "grok-bot",
         voiceTargetName: "Grok Bot",

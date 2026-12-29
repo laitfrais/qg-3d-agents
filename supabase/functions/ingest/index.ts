@@ -14,7 +14,6 @@ const STATUS_FROM_LABEL: Record<string, string> = {
 
 const ALLOWED_KEYS = new Set(["agent", "status", "summary", "link", "idempotency_key", "question", "type"]);
 const VALIDATION_KEYS = new Set(["type", "agent", "title", "summary", "link", "kind", "idempotency_key"]);
-const GROK_KEYS = new Set(["type", "in_reply_to", "body"]);
 const KINDS = new Set(["mail", "facture", "document", "autre"]);
 const FORBIDDEN_KEY =
   /(student|eleve|élève|grade|note|iban|bank|banque|rib|bic|salary|salaire|password|secret|token|card|carte|ssn|email|telephone|phone)/i;
@@ -322,6 +321,284 @@ async function applyInbox(
   return { ok: true, count: rows.length };
 }
 
+/* --- Chat : réponses avec pièces jointes --- */
+
+const CHAT_BUCKET = "qg-chat";
+const CHAT_MAX_FILE_BYTES = 25 * 1024 * 1024;
+const CHAT_MAX_ATTACHMENTS = 10;
+const CHAT_MAX_BODY = 4000;
+const ATTACHMENT_PLACEHOLDER = "[pièce jointe]";
+
+// Copie des règles de src/lib/chat.ts et src/lib/ingest-validate.ts : à garder identiques.
+const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,60}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,80}$/;
+
+/** Retire les paramètres (« ;codecs=opus ») ; tout type inconnu devient un flux binaire. */
+function cleanMime(value: unknown): string {
+  const mime = typeof value === "string" ? value.split(";")[0].trim().toLowerCase() : "";
+  return MIME.test(mime) ? mime : "application/octet-stream";
+}
+
+/** Nom affiché : sans chemin ni caractères de contrôle, 180 caractères max. */
+function cleanFileName(value: unknown): string {
+  const raw = typeof value === "string" ? value : "";
+  const base = (raw.split(/[\\/]/).pop() ?? "")
+    .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/^\.+/, "")
+    .trim();
+  if (!base) return "fichier";
+  if (base.length <= 180) return base;
+  const dot = base.lastIndexOf(".");
+  const ext = dot > 0 && base.length - dot <= 16 ? base.slice(dot) : "";
+  return base.slice(0, 180 - ext.length) + ext;
+}
+
+/** Nom sûr pour le chemin Storage (ASCII). */
+function storageName(name: string): string {
+  const ascii = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replace(/^[._]+/, "");
+  return ascii.slice(-100) || "fichier";
+}
+
+const CHAT_KEYS: Record<string, Set<string>> = {
+  chat_reply: new Set(["type", "body", "attachments", "attachment_ids", "duration_ms", "transcript"]),
+  grok_reply: new Set(["type", "in_reply_to", "body", "attachments", "attachment_ids", "duration_ms", "transcript"]),
+  chat_upload_url: new Set(["type", "name", "mime", "size"]),
+  chat_attachments_get: new Set(["type", "message_id"]),
+};
+const CHAT_FILE_KEYS = new Set(["name", "mime", "data_base64"]);
+const CHAT_READERS = new Set([HECTOR_ID, "70db99e2-8381-45a5-8a2c-166aba0f54ec"]);
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** Requête entière, puis total décodé des fichiers en base64 ; au-delà : chat_upload_url. */
+const INGEST_MAX_REQUEST_BYTES = 6 * 1024 * 1024;
+const CHAT_MAX_INLINE_BYTES = 4 * 1024 * 1024;
+
+type ChatInlineFile = { name: string; mime: string; data: string; size: number };
+
+type ChatContent = {
+  body: string;
+  files: ChatInlineFile[];
+  attachmentIds: string[];
+  durationMs: number | null;
+  transcript: string | null;
+};
+
+type IngestGrokReply = ChatContent & { inReplyTo: string };
+
+type Checked<T> = { ok: true; report: T } | { ok: false; error: string };
+
+function chatRecord(body: unknown, type: string): Checked<Record<string, unknown>> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, error: "payload_invalide" };
+  const record = body as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!CHAT_KEYS[type].has(key) || FORBIDDEN_KEY.test(key)) return { ok: false, error: "champ_interdit" };
+  }
+  if (record.type !== undefined && record.type !== type) return { ok: false, error: "type_invalide" };
+  return { ok: true, report: record };
+}
+
+function parseInlineFile(value: unknown): Checked<ChatInlineFile> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "fichier_invalide" };
+  const item = value as Record<string, unknown>;
+  for (const key of Object.keys(item)) {
+    if (!CHAT_FILE_KEYS.has(key)) return { ok: false, error: "champ_interdit" };
+  }
+  if (typeof item.name !== "string" || !item.name.trim()) return { ok: false, error: "nom_invalide" };
+  const data = typeof item.data_base64 === "string" ? item.data_base64 : "";
+  if (data.length > INGEST_MAX_REQUEST_BYTES) return { ok: false, error: "fichier_trop_gros" };
+  if (data.length % 4 !== 0 || !BASE64.test(data)) return { ok: false, error: "base64_invalide" };
+  const size = (data.length / 4) * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+  return { ok: true, report: { name: cleanFileName(item.name), mime: cleanMime(item.mime), data, size } };
+}
+
+/** Partie commune à chat_reply et grok_reply : texte et/ou fichiers. */
+function parseChatContent(record: Record<string, unknown>): Checked<ChatContent> {
+  if (record.body != null && typeof record.body !== "string") return { ok: false, error: "corps_invalide" };
+  const body = typeof record.body === "string" ? record.body.trim() : "";
+  if (body.length > CHAT_MAX_BODY) return { ok: false, error: "corps_invalide" };
+  const rawFiles = record.attachments ?? [];
+  const rawIds = record.attachment_ids ?? [];
+  if (!Array.isArray(rawFiles) || !Array.isArray(rawIds) || rawFiles.length + rawIds.length > CHAT_MAX_ATTACHMENTS) {
+    return { ok: false, error: "liste_invalide" };
+  }
+  if (!rawIds.every((id) => typeof id === "string" && UUID.test(id)) || new Set(rawIds).size !== rawIds.length) {
+    return { ok: false, error: "piece_jointe_invalide" };
+  }
+  const files: ChatInlineFile[] = [];
+  for (const value of rawFiles) {
+    const parsed = parseInlineFile(value);
+    if (!parsed.ok) return parsed;
+    files.push(parsed.report);
+  }
+  if (files.reduce((sum, file) => sum + file.size, 0) > CHAT_MAX_INLINE_BYTES) return { ok: false, error: "fichier_trop_gros" };
+  if (!body && files.length === 0 && rawIds.length === 0) return { ok: false, error: "corps_invalide" };
+  let durationMs: number | null = null;
+  if (record.duration_ms != null) {
+    const value = record.duration_ms;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value >= 3_600_000) {
+      return { ok: false, error: "duree_invalide" };
+    }
+    durationMs = value;
+  }
+  let transcript: string | null = null;
+  if (record.transcript != null && record.transcript !== "") {
+    if (typeof record.transcript !== "string" || record.transcript.trim().length > CHAT_MAX_BODY) {
+      return { ok: false, error: "transcription_invalide" };
+    }
+    transcript = record.transcript.trim() || null;
+  }
+  if (sensitive(body) || (transcript && sensitive(transcript))) return { ok: false, error: "donnee_sensible" };
+  return { ok: true, report: { body, files, attachmentIds: rawIds as string[], durationMs, transcript } };
+}
+
+function validateChatReplyPayload(body: unknown): Checked<ChatContent> {
+  const record = chatRecord(body, "chat_reply");
+  return record.ok ? parseChatContent(record.report) : record;
+}
+
+function validateGrokReplyPayload(body: unknown): Checked<IngestGrokReply> {
+  const record = chatRecord(body, "grok_reply");
+  if (!record.ok) return record;
+  const inReplyTo = typeof record.report.in_reply_to === "string" ? record.report.in_reply_to.trim() : "";
+  if (!UUID.test(inReplyTo)) return { ok: false, error: "reponse_invalide" };
+  const content = parseChatContent(record.report);
+  return content.ok ? { ok: true, report: { inReplyTo, ...content.report } } : content;
+}
+
+function validateChatUploadPayload(body: unknown): Checked<{ name: string; mime: string; size: number }> {
+  const record = chatRecord(body, "chat_upload_url");
+  if (!record.ok) return record;
+  const { name, mime, size } = record.report;
+  if (typeof name !== "string" || !name.trim() || name.length > 500) return { ok: false, error: "nom_invalide" };
+  if (typeof size !== "number" || !Number.isInteger(size) || size <= 0) return { ok: false, error: "taille_invalide" };
+  if (size > CHAT_MAX_FILE_BYTES) return { ok: false, error: "fichier_trop_gros" };
+  return { ok: true, report: { name: cleanFileName(name), mime: cleanMime(mime), size } };
+}
+
+function validateChatAttachmentsGetPayload(body: unknown): Checked<{ messageId: string }> {
+  const record = chatRecord(body, "chat_attachments_get");
+  if (!record.ok) return record;
+  const messageId = typeof record.report.message_id === "string" ? record.report.message_id.trim() : "";
+  if (!UUID.test(messageId)) return { ok: false, error: "message_invalide" };
+  return { ok: true, report: { messageId } };
+}
+
+/** Seuls Grok Bot (le relais) et Hector peuvent lire les fichiers d'un message. */
+function canReadChatAttachments(agentKey: string): boolean {
+  return CHAT_READERS.has(agentKey);
+}
+
+type ChatActor = { worldId: string; agentId: string; grok: boolean };
+
+/*
+ * Réponse d'un agent. Les lignes chat_attachments sont rattachées avant l'insertion du message :
+ * le fil ne le reçoit jamais sans ses fichiers. Grok Bot écrit dans son fil (leo_messages grok_reply).
+ */
+async function postAgentMessage(
+  // deno-lint-ignore no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  actor: ChatActor,
+  content: ChatContent,
+  inReplyTo: string | null,
+): Promise<{ ok: true; id: string } | { ok: false; error: string; status: number }> {
+  const messageId = crypto.randomUUID();
+  const table = actor.grok ? "leo_messages" : "agent_messages";
+  const bucket = supabase.storage.from(CHAT_BUCKET);
+  const inlineIds: string[] = [];
+  const paths: string[] = [];
+  let linked = false;
+  const fail = async (error: string, status: number) => {
+    if (linked) await supabase.from("chat_attachments").update({ message_id: null }).in("id", content.attachmentIds);
+    if (inlineIds.length > 0) await supabase.from("chat_attachments").delete().in("id", inlineIds);
+    if (paths.length > 0) await bucket.remove(paths);
+    return { ok: false as const, error, status };
+  };
+
+  const referenced: Row[] = [];
+  if (content.attachmentIds.length > 0) {
+    const { data, error } = await supabase
+      .from("chat_attachments")
+      .select("id, storage_path, mime")
+      .in("id", content.attachmentIds)
+      .eq("world_id", actor.worldId)
+      .eq("uploader", actor.agentId)
+      .is("message_id", null);
+    if (error || data?.length !== content.attachmentIds.length) return await fail("piece_jointe_invalide", 400);
+    for (const row of data as Row[]) {
+      const { data: info } = await bucket.info(String(row.storage_path));
+      const size = Number(info?.size ?? -1);
+      if (size < 0 || size > CHAT_MAX_FILE_BYTES) return await fail("upload_manquant", 400);
+      referenced.push({ ...row, size });
+    }
+  }
+
+  // La durée et la transcription décrivent le premier fichier audio.
+  let audioPending = true;
+  const audioFields = (mime: string) => {
+    if (!audioPending || !mime.startsWith("audio/")) return {};
+    audioPending = false;
+    return { duration_ms: content.durationMs, transcript: content.transcript };
+  };
+
+  for (const file of content.files) {
+    const id = crypto.randomUUID();
+    const path = `${actor.worldId}/${actor.agentId}/${id}-${storageName(file.name)}`;
+    const bytes = Uint8Array.from(atob(file.data), (char) => char.charCodeAt(0));
+    const { error: uploadError } = await bucket.upload(path, bytes, { contentType: file.mime });
+    if (uploadError) return await fail("write_failed", 500);
+    paths.push(path);
+    const { error } = await supabase.from("chat_attachments").insert({
+      id,
+      world_id: actor.worldId,
+      message_table: table,
+      message_id: messageId,
+      thread_agent_id: actor.agentId,
+      uploader: actor.agentId,
+      storage_path: path,
+      file_name: file.name,
+      mime: file.mime,
+      size_bytes: bytes.length,
+      ...audioFields(file.mime),
+    });
+    if (error) return await fail("write_failed", 500);
+    inlineIds.push(id);
+  }
+
+  for (const row of referenced) {
+    linked = true;
+    const { error } = await supabase
+      .from("chat_attachments")
+      .update({ message_table: table, message_id: messageId, size_bytes: row.size, ...audioFields(String(row.mime)) })
+      .eq("id", row.id);
+    if (error) return await fail("write_failed", 500);
+  }
+
+  const body = content.body || ATTACHMENT_PLACEHOLDER;
+  const { error } = actor.grok
+    ? await supabase.from("leo_messages").insert({
+        id: messageId,
+        world_id: actor.worldId,
+        target_agent_id: null,
+        target: "grok-bot",
+        kind: "grok_reply",
+        related_id: inReplyTo,
+        body,
+      })
+    : await supabase.from("agent_messages").insert({
+        id: messageId,
+        world_id: actor.worldId,
+        agent_id: actor.agentId,
+        role: "assistant",
+        content: body,
+        source: "ingest",
+      });
+  if (error) return await fail("write_failed", 500);
+  return { ok: true, id: messageId };
+}
+
 Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ error: "method" }, 405);
   const auth = request.headers.get("authorization") ?? "";
@@ -356,7 +633,17 @@ Deno.serve(async (request) => {
     hits: hits + 1,
   });
 
-  const body = await request.json().catch(() => null);
+  if (Number(request.headers.get("content-length") ?? 0) > INGEST_MAX_REQUEST_BYTES) {
+    return json({ error: "requete_trop_grosse" }, 413);
+  }
+  const raw = await request.text();
+  if (raw.length > INGEST_MAX_REQUEST_BYTES) return json({ error: "requete_trop_grosse" }, 413);
+  let body: unknown = null;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    body = null;
+  }
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "payload_invalide" }, 400);
   const record = body as Record<string, unknown>;
 
@@ -370,26 +657,103 @@ Deno.serve(async (request) => {
 
   const observedAt = new Date().toISOString();
 
+  const isGrok = agent.external_id === GROK_BOT_ID || agent.id === GROK_BOT_ID;
+  const actor: ChatActor = { worldId: String(tokenRow.world_id), agentId: String(agent.id), grok: isGrok };
+  const touchToken = () => supabase.from("agent_tokens").update({ last_used_at: observedAt }).eq("id", tokenRow.id);
+
   if (record.type === "grok_reply") {
-    for (const key of Object.keys(record)) {
-      if (!GROK_KEYS.has(key) || FORBIDDEN_KEY.test(key)) return json({ error: "champ_interdit" }, 400);
-    }
-    if (agent.external_id !== GROK_BOT_ID && agent.id !== GROK_BOT_ID) return json({ error: "agent_interdit" }, 403);
-    const inReplyTo = typeof record.in_reply_to === "string" ? record.in_reply_to.trim() : "";
-    const text = typeof record.body === "string" ? record.body.trim() : "";
-    if (!UUID.test(inReplyTo)) return json({ error: "reponse_invalide" }, 400);
-    if (!text || text.length > 4000 || sensitive(text)) return json({ error: "corps_invalide" }, 400);
-    const { error } = await supabase.from("leo_messages").insert({
-      world_id: tokenRow.world_id,
-      target_agent_id: null,
-      target: "grok-bot",
-      kind: "grok_reply",
-      related_id: inReplyTo,
-      body: text,
+    if (!isGrok) return json({ error: "agent_interdit" }, 403);
+    const parsed = validateGrokReplyPayload(record);
+    if (!parsed.ok) return json({ error: parsed.error }, 400);
+    const result = await postAgentMessage(supabase, actor, parsed.report, parsed.report.inReplyTo);
+    if (!result.ok) return json({ error: result.error }, result.status);
+    await touchToken();
+    return json({ ok: true, id: result.id });
+  }
+
+  if (record.type === "chat_reply") {
+    const parsed = validateChatReplyPayload(record);
+    if (!parsed.ok) return json({ error: parsed.error }, 400);
+    const result = await postAgentMessage(supabase, actor, parsed.report, null);
+    if (!result.ok) return json({ error: result.error }, result.status);
+    await touchToken();
+    return json({ ok: true, id: result.id });
+  }
+
+  if (record.type === "chat_upload_url") {
+    const parsed = validateChatUploadPayload(record);
+    if (!parsed.ok) return json({ error: parsed.error }, 400);
+    const { name, mime, size } = parsed.report;
+    const id = crypto.randomUUID();
+    const path = `${actor.worldId}/${actor.agentId}/${id}-${storageName(name)}`;
+    const { data: signed, error: signError } = await supabase.storage.from(CHAT_BUCKET).createSignedUploadUrl(path);
+    if (signError || !signed) return json({ error: "stockage_indisponible" }, 503);
+    const { error } = await supabase.from("chat_attachments").insert({
+      id,
+      world_id: actor.worldId,
+      message_table: actor.grok ? "leo_messages" : "agent_messages",
+      message_id: null,
+      thread_agent_id: actor.agentId,
+      uploader: actor.agentId,
+      storage_path: path,
+      file_name: name,
+      mime,
+      size_bytes: size,
     });
     if (error) return json({ error: "write_failed" }, 500);
-    await supabase.from("agent_tokens").update({ last_used_at: observedAt }).eq("id", tokenRow.id);
-    return json({ ok: true });
+    await touchToken();
+    return json({ ok: true, attachment_id: id, signed_url: signed.signedUrl, token: signed.token, path });
+  }
+
+  if (record.type === "chat_attachments_get") {
+    if (!canReadChatAttachments(String(agent.external_id)) && !canReadChatAttachments(String(agent.id))) {
+      return json({ error: "agent_interdit" }, 403);
+    }
+    const parsed = validateChatAttachmentsGetPayload(record);
+    if (!parsed.ok) return json({ error: parsed.error }, 400);
+    let messageId = parsed.report.messageId;
+    let table = "leo_messages";
+    const { data: leo } = await supabase
+      .from("leo_messages")
+      .select("id")
+      .eq("id", messageId)
+      .eq("world_id", actor.worldId)
+      .maybeSingle();
+    if (!leo) {
+      const { data: row } = await supabase
+        .from("agent_messages")
+        .select("id, leo_message_id")
+        .eq("id", messageId)
+        .eq("world_id", actor.worldId)
+        .maybeSingle();
+      if (!row) return json({ error: "message_inconnu" }, 404);
+      if (row.leo_message_id) messageId = String(row.leo_message_id);
+      else table = "agent_messages";
+    }
+    const { data: rows, error } = await supabase
+      .from("chat_attachments")
+      .select("id, storage_path, file_name, mime, size_bytes, duration_ms, transcript")
+      .eq("world_id", actor.worldId)
+      .eq("message_table", table)
+      .eq("message_id", messageId)
+      .order("created_at", { ascending: true });
+    if (error) return json({ error: "read_failed" }, 500);
+    const attachments = [];
+    for (const row of (rows ?? []) as Row[]) {
+      const { data: signed } = await supabase.storage.from(CHAT_BUCKET).createSignedUrl(String(row.storage_path), 300);
+      if (!signed) return json({ error: "read_failed" }, 500);
+      attachments.push({
+        id: row.id,
+        name: row.file_name,
+        mime: row.mime,
+        size_bytes: row.size_bytes,
+        duration_ms: row.duration_ms,
+        transcript: row.transcript,
+        url: signed.signedUrl,
+      });
+    }
+    await touchToken();
+    return json({ ok: true, message_id: messageId, message_table: table, attachments });
   }
 
   if (INBOX_TYPES.has(String(record.type))) {
