@@ -34,9 +34,8 @@ const VoiceReplies = dynamic(() => import("./VoiceHud").then((mod) => mod.VoiceR
 
 const PRESETS: Array<{ id: CameraMode; key: string; label: string }> = [
   { id: "desk", key: "1", label: "Bureau" },
-  { id: "rooms", key: "2", label: "Salles" },
-  { id: "openspace", key: "3", label: "Open-space" },
-  { id: "fpv", key: "4", label: "Balade" },
+  { id: "openspace", key: "2", label: "Open-space" },
+  { id: "fpv", key: "3", label: "Balade" },
   { id: "command", key: "Tab", label: "Centre de commande" },
 ];
 
@@ -66,9 +65,7 @@ export function QgHud() {
   const setPaletteOpen = useQgStore((state) => state.setPaletteOpen);
   const setActionsOpen = useQgStore((state) => state.setActionsOpen);
   const setDemoOpen = useQgStore((state) => state.setDemoOpen);
-  const parallax = useQgStore((state) => state.parallax);
   const paused = useQgStore((state) => state.paused);
-  const setParallax = useQgStore((state) => state.setParallax);
   const setPaused = useQgStore((state) => state.setPaused);
   const [now, setNow] = useState(0);
   const [fps, setFps] = useState(0);
@@ -307,7 +304,7 @@ export function QgHud() {
                   key={id}
                   className="block w-full rounded-lg px-2 py-1 text-left text-xs hover:bg-black/5"
                   onClick={() => {
-                    setCameraMode("rooms");
+                    setCameraMode("openspace");
                     setFocusZone(id);
                   }}
                 >
@@ -354,9 +351,6 @@ export function QgHud() {
               {preset.key} {preset.label}
             </button>
           ))}
-          <button className={`rounded-full px-3 py-1.5 text-xs ${parallax ? "bg-[#1f7a45] text-white" : "hover:bg-black/5"}`} onClick={() => setParallax(!parallax)}>
-            Parallaxe
-          </button>
         </div>
 
         <Dialog open={paletteOpen} onOpenChange={setPaletteOpen}>

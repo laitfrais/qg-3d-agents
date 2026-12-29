@@ -2,6 +2,7 @@
 
 import { Text, useTexture } from "@react-three/drei";
 import { Suspense } from "react";
+import { WallMounted } from "./wall-view";
 
 export function BrandMark({
   url,
@@ -21,8 +22,9 @@ export function BrandMark({
   color?: string;
 }) {
   const logoH = height ?? width;
+  const panel = (logoH + 0.42) / 2;
   return (
-    <group position={position} rotation={[0, rotationY, 0]}>
+    <WallMounted position={position} rotationY={rotationY} halfWidth={(width + 0.18) / 2} top={panel} bottom={Math.max(panel, logoH * 0.62 + 0.18)}>
       <mesh position={[0, 0, -0.02]}>
         <planeGeometry args={[width + 0.18, logoH + 0.42]} />
         <meshStandardMaterial color="#0b1220" roughness={0.6} />
@@ -33,7 +35,7 @@ export function BrandMark({
       <Text position={[0, -logoH * 0.62 - 0.08, 0.02]} fontSize={0.16} color={color} anchorX="center" anchorY="middle" maxWidth={width + 0.4}>
         {label}
       </Text>
-    </group>
+    </WallMounted>
   );
 }
 
@@ -45,6 +47,10 @@ function Logo({ url, width, height }: { url: string; width: number; height: numb
       <meshBasicMaterial map={texture} toneMapped={false} transparent />
     </mesh>
   );
+}
+
+export function plateWidth(label: string) {
+  return Math.max(1.4, label.length * 0.1 + 0.3);
 }
 
 export function DoorPlate({
@@ -61,7 +67,7 @@ export function DoorPlate({
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
       <mesh>
-        <boxGeometry args={[Math.max(1.8, label.length * 0.16), 0.38, 0.06]} />
+        <boxGeometry args={[plateWidth(label), 0.38, 0.06]} />
         <meshStandardMaterial color="#1a140e" roughness={0.55} />
       </mesh>
       <Text position={[0, 0, 0.04]} fontSize={0.16} color={color} anchorX="center" anchorY="middle" maxWidth={2.6}>

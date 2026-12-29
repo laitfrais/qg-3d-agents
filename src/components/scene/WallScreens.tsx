@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import * as THREE from "three";
 import { contentSignature, drawScreen } from "@/lib/screen-draw";
 import { useQgStore } from "@/lib/store";
+import { WallMounted } from "./wall-view";
 
 type ScreenRuntime = {
   canvas: HTMLCanvasElement;
@@ -65,18 +66,23 @@ export function WallScreens() {
   return (
     <group>
       {prepared.map(({ screen, runtime }) => (
-        <mesh
+        <WallMounted
           key={screen.id}
           position={[screen.x, screen.y, screen.z]}
-          rotation={[0, screen.rotY, 0]}
-          onClick={(event) => {
-            event.stopPropagation();
-            selectScreen(screen.id);
-          }}
+          rotationY={screen.rotY}
+          halfWidth={screen.width / 2}
+          top={screen.height / 2}
         >
-          <planeGeometry args={[screen.width, screen.height]} />
-          <meshBasicMaterial map={runtime?.texture ?? null} color={runtime ? "#ffffff" : "#1b2a44"} />
-        </mesh>
+          <mesh
+            onClick={(event) => {
+              event.stopPropagation();
+              selectScreen(screen.id);
+            }}
+          >
+            <planeGeometry args={[screen.width, screen.height]} />
+            <meshBasicMaterial map={runtime?.texture ?? null} color={runtime ? "#ffffff" : "#1b2a44"} />
+          </mesh>
+        </WallMounted>
       ))}
     </group>
   );

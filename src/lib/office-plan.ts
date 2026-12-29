@@ -87,15 +87,16 @@ export const DESKS: DeskSlot[] = [
   desk("recube-ops-02", "recube", 3.3, 7.5, Math.PI),
 ];
 
-export const SPEAK_SLOT: StandSlot = { id: "speak", x: 0, z: -0.45, yaw: Math.PI };
+export const SPEAK_SLOT: StandSlot = { id: "speak", x: 0, z: 0.5, yaw: Math.PI };
 
+// +x is on the left of Léo's screen: the queue fills that side first, away from the monitor.
 export const WAIT_SLOTS: StandSlot[] = [
-  { id: "wait-1", x: -2.15, z: 1.85, yaw: Math.PI },
-  { id: "wait-2", x: -1.05, z: 1.85, yaw: Math.PI },
-  { id: "wait-3", x: 1.05, z: 1.85, yaw: Math.PI },
-  { id: "wait-4", x: 2.15, z: 1.85, yaw: Math.PI },
-  { id: "wait-5", x: -1.6, z: 2.2, yaw: Math.PI },
-  { id: "wait-6", x: 1.6, z: 2.2, yaw: Math.PI },
+  { id: "wait-1", x: 1.75, z: 1.85, yaw: Math.PI },
+  { id: "wait-2", x: -1.75, z: 1.85, yaw: Math.PI },
+  { id: "wait-3", x: 2.85, z: 1.85, yaw: Math.PI },
+  { id: "wait-4", x: -2.85, z: 1.85, yaw: Math.PI },
+  { id: "wait-5", x: 2.3, z: 2.45, yaw: Math.PI },
+  { id: "wait-6", x: -2.3, z: 2.45, yaw: Math.PI },
 ];
 
 export const LEO_DESK = { x: 0, z: -1.85, rotY: Math.PI, width: 2.5, depth: 1.15 };
@@ -167,10 +168,10 @@ export const STATIC_PROPS: PropBox[] = [
   { id: "leo-board", kind: "board", minX: -4.8, maxX: -2.6, minZ: -5.25, maxZ: -5.05, height: 1.6, color: "#1e293b" },
   { id: "leo-sofa", kind: "sofa", minX: -4.9, maxX: -3.1, minZ: -0.3, maxZ: 1.3, height: 0.8, color: "#7c5a3a" },
   { id: "leo-shelf", kind: "shelf", minX: -5.05, maxX: -4.25, minZ: -4.6, maxZ: -3.2, height: 1.8, color: "#5c4030" },
-  { id: "wait-chair-1", kind: "chair", minX: -2.45, maxX: -1.85, minZ: 1.6, maxZ: 2.15, height: 0.5, color: "#334155" },
-  { id: "wait-chair-2", kind: "chair", minX: -1.35, maxX: -0.75, minZ: 1.6, maxZ: 2.15, height: 0.5, color: "#334155" },
-  { id: "wait-chair-3", kind: "chair", minX: 0.75, maxX: 1.35, minZ: 1.6, maxZ: 2.15, height: 0.5, color: "#334155" },
-  { id: "wait-chair-4", kind: "chair", minX: 1.85, maxX: 2.45, minZ: 1.6, maxZ: 2.15, height: 0.5, color: "#334155" },
+  { id: "wait-chair-1", kind: "chair", minX: 1.45, maxX: 2.05, minZ: 1.6, maxZ: 2.15, height: 0.5, color: "#334155" },
+  { id: "wait-chair-2", kind: "chair", minX: -2.05, maxX: -1.45, minZ: 1.6, maxZ: 2.15, height: 0.5, color: "#334155" },
+  { id: "wait-chair-3", kind: "chair", minX: 2.55, maxX: 3.15, minZ: 1.6, maxZ: 2.15, height: 0.5, color: "#334155" },
+  { id: "wait-chair-4", kind: "chair", minX: -3.15, maxX: -2.55, minZ: 1.6, maxZ: 2.15, height: 0.5, color: "#334155" },
   { id: "mailbox-r", kind: "mailbox", minX: -10.75, maxX: -10.05, minZ: 3.55, maxZ: 4.15, height: 1.2, color: "#c45c26" },
   { id: "mailbox-k", kind: "mailbox", minX: 10.05, maxX: 10.75, minZ: 3.55, maxZ: 4.15, height: 1.2, color: "#c45c26" },
   { id: "vilaoui-plant", kind: "plant", minX: -12.2, maxX: -11.3, minZ: -12.0, maxZ: -11.1, height: 0.9, color: "#3f7d4e" },

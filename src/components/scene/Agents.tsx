@@ -1,15 +1,17 @@
 "use client";
 
-import { Billboard, Text, useGLTF } from "@react-three/drei";
-import { useFrame, useLoader } from "@react-three/fiber";
+import { useGLTF } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
 import { Suspense, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { CHARACTER_URLS, modelFor } from "@/lib/character-models";
 import { getRuntime, localReplyNote, speakerAgentId, waitingAgentIds, walkPhase } from "@/lib/office-sim";
 import { isStale } from "@/lib/display";
+import { shortSubject } from "@/lib/label-title";
 import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus } from "@/lib/status";
 import { useQgStore } from "@/lib/store";
 import type { AgentRecord, DisplayStatus } from "@/lib/types";
+import { AgentLabel } from "./AgentLabel";
 import { CharacterModel } from "./CharacterModel";
 
 CHARACTER_URLS.forEach((url) => useGLTF.preload(url));
@@ -35,7 +37,6 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
   const demoMode = useQgStore((store) => store.demoMode);
   const stale = !demoMode && isStale(state?.observedAt, staleHours);
   const [shown, setShown] = useState(true);
-  const [hovered, setHovered] = useState(false);
   const [pose, setPose] = useState<"idle" | "walk" | "sit" | "talk" | "type">("idle");
 
   const display: DisplayStatus = useMemo(() => {
@@ -76,12 +77,13 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
   const runtime = getRuntime(agent.id);
   const absent = !runtime?.visible;
   const note = localReplyNote(agent.id);
-  const inQueue = waitingAgentIds().includes(agent.id);
   const speaking = speakerAgentId() === agent.id;
-  const voiceTarget = useQgStore((store) => store.voiceTargetId === agent.id);
-  const voiceLine = useQgStore((store) => store.voiceLine);
-  const voiceStatus = useQgStore((store) => store.voiceStatus);
+  const queued = waitingAgentIds().includes(agent.id);
   const labelStatus: DisplayStatus = absent && display !== "working" && display !== "needs_input" ? "absent" : display;
+  const subject =
+    runtime?.badge === "consigne de Léo"
+      ? "Consigne de Léo"
+      : shortSubject((labelStatus === "needs_input" ? state?.question : null) || state?.summary);
 
   return (
     <group
@@ -90,11 +92,6 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
         event.stopPropagation();
         selectAgent(agent.id);
       }}
-      onPointerOver={(event) => {
-        event.stopPropagation();
-        setHovered(true);
-      }}
-      onPointerOut={() => setHovered(false)}
     >
       <mesh ref={ring} position={[0, 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[0.38, 0.5, 24]} />
@@ -112,70 +109,15 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
       </Suspense>
 
       {shown ? (
-        <Billboard position={[0, 2.28, 0]}>
-          {inQueue ? (
-            <Suspense fallback={null}>
-              <PhotoBadge
-                url={`/avatars/${agent.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()}.png`}
-                y={0.38}
-              />
-            </Suspense>
-          ) : null}
-          <Text fontSize={0.16} color={stale ? "#9ca3af" : "#f4f7fb"} anchorX="center" anchorY="middle" outlineWidth={0.012} outlineColor="#101826">
-            {agent.name}
-          </Text>
-          <mesh position={[-0.28, -0.2, 0]}>
-            <circleGeometry args={[0.045, 12]} />
-            <meshBasicMaterial color={STATUS_COLOR[labelStatus]} />
-          </mesh>
-          <Text
-            position={[0.04, -0.2, 0]}
-            fontSize={0.11}
-            color={STATUS_COLOR[labelStatus]}
-            anchorX="center"
-            anchorY="middle"
-            outlineWidth={0.008}
-            outlineColor="#101826"
-          >
-            {note ?? (stale ? "Silencieux" : STATUS_LABEL[labelStatus])}
-          </Text>
-          {state?.needsInput && !note ? (
-            <Text position={[0, 0.28, 0]} fontSize={0.22} color="#f0b429" anchorX="center" outlineWidth={0.012} outlineColor="#0b1220">
-              ?
-            </Text>
-          ) : null}
-          {speaking && (state?.question || state?.summary) ? (
-            <Text position={[0, -0.46, 0]} fontSize={0.12} color="#fff4d6" anchorX="center" maxWidth={2.8}>
-              {state.question || state.summary}
-            </Text>
-          ) : null}
-          {runtime?.badge === "consigne de Léo" ? (
-            <Text position={[0, -0.46, 0]} fontSize={0.12} color="#f8e7b0" anchorX="center">
-              consigne de Léo
-            </Text>
-          ) : null}
-          {voiceTarget && voiceLine ? (
-            <Text position={[0, -0.62, 0]} fontSize={0.11} color="#f8e7b0" anchorX="center" maxWidth={2.8}>
-              {`${voiceStatus} · ${voiceLine}`}
-            </Text>
-          ) : null}
-          {hovered && state?.summary && !speaking ? (
-            <Text position={[0, -0.42, 0]} fontSize={0.11} color="#e8eef8" anchorX="center" maxWidth={2.8}>
-              {state.summary}
-            </Text>
-          ) : null}
-        </Billboard>
+        <AgentLabel
+          agent={agent}
+          status={note ? "Réponse transmise" : stale ? "Silencieux" : STATUS_LABEL[labelStatus]}
+          color={stale ? "#9ca3af" : STATUS_COLOR[labelStatus]}
+          subject={subject}
+          height={pose === "sit" || pose === "type" ? 1.76 : 1.99}
+          emphasis={queued && !speaking ? 0.86 : 1}
+        />
       ) : null}
     </group>
-  );
-}
-
-function PhotoBadge({ url, y }: { url: string; y: number }) {
-  const texture = useLoader(THREE.TextureLoader, url);
-  return (
-    <mesh position={[0, y, 0]}>
-      <circleGeometry args={[0.22, 24]} />
-      <meshBasicMaterial map={texture} toneMapped={false} />
-    </mesh>
   );
 }

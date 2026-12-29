@@ -30,7 +30,7 @@ import type {
 
 const READ_KEY = "qg3d-read";
 
-export type CameraMode = "desk" | "rooms" | "openspace" | "command" | "fpv";
+export type CameraMode = "desk" | "openspace" | "command" | "fpv";
 type DeskPanel = "reply" | "validations" | "grok" | null;
 
 type QgState = {
@@ -53,7 +53,6 @@ type QgState = {
   selectedScreenId: string | null;
   cameraMode: CameraMode;
   qualityLow: boolean;
-  parallax: boolean;
   paused: boolean;
   selectedValidationId: string | null;
   focusZone: string | null;
@@ -67,7 +66,6 @@ type QgState = {
   selectScreen: (id: string | null) => void;
   setCameraMode: (mode: CameraMode) => void;
   setQualityLow: (low: boolean) => void;
-  setParallax: (on: boolean) => void;
   setPaused: (paused: boolean) => void;
   selectValidation: (id: string | null) => void;
   setFocusZone: (zone: string | null) => void;
@@ -169,7 +167,6 @@ export const useQgStore = create<QgState>((set, get) => ({
   selectedScreenId: null,
   cameraMode: "desk",
   qualityLow: false,
-  parallax: true,
   paused: false,
   selectedValidationId: null,
   focusZone: "leo",
@@ -287,7 +284,6 @@ export const useQgStore = create<QgState>((set, get) => ({
   selectScreen: (id) => set({ selectedScreenId: id }),
   setCameraMode: (mode) => set({ cameraMode: mode }),
   setQualityLow: (low) => set({ qualityLow: low }),
-  setParallax: (on) => set({ parallax: on }),
   setPaused: (paused) => set({ paused }),
   selectValidation: (id) => set({ selectedValidationId: id }),
   setFocusZone: (zone) => set({ focusZone: zone }),

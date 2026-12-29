@@ -78,7 +78,7 @@ const LAMP_OPENING = new THREE.Vector3(0.43, -0.89, 0.15).normalize();
 /** Ball joint on top of the dome, where the upper arm ends. */
 const NECK_LENGTH = 0.064;
 const LAMP_NECK = new THREE.Vector3(...LAMP_HEAD).addScaledVector(LAMP_OPENING, -NECK_LENGTH).toArray() as Vec3;
-const LAMP_AIM: Vec3 = [0.36, 0, 0.3];
+const LAMP_AIM: Vec3 = [0.12, 0, 0.04];
 /** Offset of the two rods of the lower arm, side by side as seen from the seat. */
 const TWIN = 0.011;
 const ARM_METAL = "#aeb4bc";
@@ -133,11 +133,11 @@ export function DeskLamp() {
         </mesh>
         <mesh scale={0.965}>
           <latheGeometry args={[shade, 48]} />
-          <meshStandardMaterial color="#8a6a3c" emissive="#ffae4a" emissiveIntensity={0.55} side={THREE.BackSide} />
+          <meshStandardMaterial color="#8a6a3c" emissive="#ffae4a" emissiveIntensity={0.22} side={THREE.BackSide} />
         </mesh>
         <mesh position={[0, -0.034, 0]} rotation={[Math.PI / 2, 0, 0]}>
           <torusGeometry args={[0.074, 0.0026, 8, 56]} />
-          <meshStandardMaterial color="#e8b670" emissive="#ff9a3c" emissiveIntensity={0.45} roughness={0.4} />
+          <meshStandardMaterial color="#e8b670" emissive="#ff9a3c" emissiveIntensity={0.12} roughness={0.4} />
         </mesh>
       </group>
       <primitive object={target} position={LAMP_AIM} />
@@ -145,11 +145,12 @@ export function DeskLamp() {
       <spotLight
         position={[LAMP_HEAD[0] + 0.025, LAMP_HEAD[1] - 0.05, LAMP_HEAD[2] + 0.012]}
         target={target}
-        angle={0.72}
-        penumbra={0.9}
-        intensity={18}
+        angle={1.05}
+        penumbra={1}
+        intensity={2.6}
         distance={3.2}
-        color="#ff9a3c"
+        decay={1.6}
+        color="#ffbd7a"
         castShadow
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
@@ -159,7 +160,7 @@ export function DeskLamp() {
         shadow-radius={4}
       />
       {/* Soft spill around the foot of the lamp; world units, hence the short range. */}
-      <pointLight position={[LAMP_HEAD[0] + 0.05, 0.2, LAMP_HEAD[2] + 0.09]} intensity={0.7} distance={1.35} color="#ff9436" />
+      <pointLight position={[LAMP_HEAD[0] + 0.05, 0.2, LAMP_HEAD[2] + 0.09]} intensity={0.18} distance={1.35} color="#ffab63" />
     </group>
   );
 }

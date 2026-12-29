@@ -3,8 +3,9 @@
 import { useGLTF } from "@react-three/drei";
 import { useMemo } from "react";
 import * as THREE from "three";
-import { DESKS, WAIT_SLOTS } from "@/lib/office-plan";
+import { DESKS, SPEAK_SLOT, WAIT_SLOTS } from "@/lib/office-plan";
 import { useQgStore } from "@/lib/store";
+import { WallMounted } from "./wall-view";
 
 function deskTint(id: string, zoneId: string): string | undefined {
   if (zoneId === "vilaoui") return "#312e81";
@@ -111,12 +112,12 @@ export function Furniture() {
       <LeoChair />
 
       <Fitted url="/models/furniture/rugrectangle.glb" width={3.4} position={[0, 0.015, -1.7]} tint="#8a6236" />
-      <Fitted url="/models/furniture/ruground.glb" width={1.7} position={[0, 0.02, -0.45]} tint="#d6b25e" />
-      <mesh position={[0, 0.03, -0.45]} rotation={[-Math.PI / 2, 0, 0]}>
+      <Fitted url="/models/furniture/ruground.glb" width={1.7} position={[SPEAK_SLOT.x, 0.02, SPEAK_SLOT.z]} tint="#d6b25e" />
+      <mesh position={[SPEAK_SLOT.x, 0.03, SPEAK_SLOT.z]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[0.72, 0.86, 32]} />
-        <meshStandardMaterial color="#f8e7b0" emissive="#d6b25e" emissiveIntensity={0.35} />
+        <meshStandardMaterial color="#dcc98f" emissive="#d6b25e" emissiveIntensity={0.08} />
       </mesh>
-      <spotLight position={[0, 2.8, -0.2]} angle={0.42} penumbra={0.5} intensity={18} distance={6} color="#ffe7b0" />
+      <spotLight position={[SPEAK_SLOT.x, 2.8, SPEAK_SLOT.z + 0.25]} angle={0.42} penumbra={0.9} intensity={6} distance={6} color="#ffe7b0" />
 
       <Fitted url="/models/furniture/loungesofalong.glb" width={2.1} position={[-3.85, 0, 0.45]} rotationY={Math.PI / 2} tint="#6d4c35" />
       <Fitted url="/models/furniture/tablecoffee.glb" width={0.9} position={[-2.55, 0, 0.45]} />
@@ -126,18 +127,23 @@ export function Furniture() {
       <Fitted url="/models/furniture/pottedplant.glb" height={1.25} position={[4.45, 0, -4.7]} />
       <Fitted url="/models/furniture/plantsmall2.glb" height={0.7} position={[-4.5, 0, 1.55]} />
       <Fitted url="/models/furniture/lampsquarefloor.glb" height={1.55} position={[-3.3, 0, -4.4]} />
-      <Fitted url="/models/furniture/wallwindow.glb" height={1.5} position={[-1.7, 0.7, -5.22]} />
-      <Fitted url="/models/furniture/wallwindow.glb" height={1.5} position={[1.7, 0.7, -5.22]} />
-      <mesh position={[0, 1.55, -5.28]}>
-        <planeGeometry args={[4.6, 1.35]} />
-        <meshBasicMaterial color="#9fd0ff" />
-      </mesh>
-      <pointLight position={[0, 1.8, -4.5]} intensity={10} distance={7} color="#d7ecff" />
+      {/* Windows and whiteboard of the north wall, flattened with it in the cutaway. */}
+      <WallMounted position={[0, 1.45, -5.22]} halfWidth={2.5} top={0.75} squash>
+        <Fitted url="/models/furniture/wallwindow.glb" height={1.5} position={[-1.7, -0.75, 0]} />
+        <Fitted url="/models/furniture/wallwindow.glb" height={1.5} position={[1.7, -0.75, 0]} />
+        <mesh position={[0, 0.1, -0.06]}>
+          <planeGeometry args={[4.6, 1.35]} />
+          <meshBasicMaterial color="#8dbbe6" />
+        </mesh>
+      </WallMounted>
+      <pointLight position={[0, 1.8, -4.5]} intensity={5} distance={7} color="#d7ecff" />
 
-      <mesh position={[-3.8, 1.45, -5.22]}>
-        <boxGeometry args={[1.8, 1.05, 0.06]} />
-        <meshStandardMaterial color="#1f2937" />
-      </mesh>
+      <WallMounted position={[-3.8, 1.45, -5.22]} halfWidth={0.9} top={0.525}>
+        <mesh>
+          <boxGeometry args={[1.8, 1.05, 0.06]} />
+          <meshStandardMaterial color="#1f2937" />
+        </mesh>
+      </WallMounted>
 
       {WAIT_SLOTS.slice(0, 4).map((slot) => (
         <Fitted
@@ -174,23 +180,6 @@ export function Furniture() {
       <Fitted url="/models/furniture/lamproundfloor.glb" height={1.45} position={[7.6, 0, 6.2]} />
       <Fitted url="/models/furniture/plantsmall1.glb" height={0.65} position={[-4.2, 0, 3.7]} />
       <Fitted url="/models/furniture/plantsmall2.glb" height={0.65} position={[4.2, 0, 3.7]} />
-
-      <mesh position={[-11.9, 1.45, -9.7]} rotation={[0, Math.PI / 2, 0]}>
-        <boxGeometry args={[1.5, 0.9, 0.05]} />
-        <meshStandardMaterial color="#1e1b4b" />
-      </mesh>
-      <mesh position={[11.9, 1.45, -9.7]} rotation={[0, -Math.PI / 2, 0]}>
-        <boxGeometry args={[1.5, 0.9, 0.05]} />
-        <meshStandardMaterial color="#3f2414" />
-      </mesh>
-      <mesh position={[-8.8, 1.45, -5.22]}>
-        <boxGeometry args={[1.6, 0.9, 0.05]} />
-        <meshStandardMaterial color="#1f2937" />
-      </mesh>
-      <mesh position={[8.8, 1.45, -5.22]}>
-        <boxGeometry args={[1.6, 0.9, 0.05]} />
-        <meshStandardMaterial color="#3f2414" />
-      </mesh>
 
       <mesh position={[-10.4, 0.6, 3.85]} castShadow>
         <boxGeometry args={[0.7, 1.2, 0.6]} />

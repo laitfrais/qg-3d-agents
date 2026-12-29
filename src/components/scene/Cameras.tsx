@@ -9,12 +9,27 @@ import { FIRST_PERSON_OBSTACLES } from "@/lib/office-plan";
 import { getRuntime } from "@/lib/office-sim";
 import { useQgStore, type CameraMode } from "@/lib/store";
 
-const keys = new Set<string>();
+type Move = "forward" | "back" | "left" | "right" | "run";
+
+/*
+ * Physical keys first (event.code): KeyW/A/S/D are Z/Q/S/D on an AZERTY board.
+ * The typed letter is the fallback for layouts that move those letters around.
+ */
+const MOVE_BY_CODE: Record<string, Move> = {
+  ArrowUp: "forward", KeyW: "forward",
+  ArrowDown: "back", KeyS: "back",
+  ArrowLeft: "left", KeyA: "left",
+  ArrowRight: "right", KeyD: "right",
+  ShiftLeft: "run", ShiftRight: "run",
+};
+const MOVE_BY_KEY: Record<string, Move> = { z: "forward", w: "forward", s: "back", q: "left", a: "left", d: "right" };
+
+/** Keys currently held, by physical key, so a keyup always releases its keydown. */
+const held = new Map<string, Move>();
 
 const PRESETS: Record<Exclude<CameraMode, "fpv">, { position: [number, number, number]; target: [number, number, number]; fov: number }> = {
-  desk: { position: [-0.08, 1.7, -3.58], target: [0.02, 0.74, 0.35], fov: 54 },
-  rooms: { position: [0.4, 12.2, 10.4], target: [0, 0.4, -1.0], fov: 44 },
-  openspace: { position: [0.2, 5.2, 8.8], target: [0, 0.8, 2.4], fov: 48 },
+  desk: { position: [-0.08, 1.7, -3.58], target: [0.02, 0.66, 0.35], fov: 54 },
+  openspace: { position: [0.2, 7.4, 10.2], target: [0, 0.4, 2.5], fov: 48 },
   command: { position: [0, 15, 9.5], target: [0, 0.4, -0.8], fov: 42 },
 };
 
@@ -31,26 +46,14 @@ export function CameraRig() {
 
 function PresetCamera() {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
-  const { camera, gl } = useThree();
+  const { camera } = useThree();
   const mode = useQgStore((state) => state.cameraMode);
-  const parallax = useQgStore((state) => state.parallax);
   const selected = useQgStore((state) => state.selectedAgentId);
   const focusZone = useQgStore((state) => state.focusZone);
-  const pointer = useRef({ x: 0, y: 0 });
   const goalPos = useRef(new THREE.Vector3(...PRESETS.desk.position));
   const goalTarget = useRef(new THREE.Vector3(...PRESETS.desk.target));
   const settled = useRef(false);
   const lastKey = useRef("");
-
-  useEffect(() => {
-    const onMove = (event: PointerEvent) => {
-      const rect = gl.domElement.getBoundingClientRect();
-      pointer.current.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.current.y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-    };
-    gl.domElement.addEventListener("pointermove", onMove);
-    return () => gl.domElement.removeEventListener("pointermove", onMove);
-  }, [gl]);
 
   useEffect(() => {
     const preset = PRESETS[mode === "fpv" ? "desk" : mode];
@@ -61,19 +64,25 @@ function PresetCamera() {
   useFrame((_, dt) => {
     const presetMode = mode === "fpv" ? "desk" : mode;
     const preset = PRESETS[presetMode];
+    // The desk is a fixed shot: nothing (cursor, selection, drag) moves the head.
+    if (presetMode === "desk") {
+      camera.position.set(...preset.position);
+      camera.lookAt(...preset.target);
+      return;
+    }
     const focusKey = `${presetMode}:${selected ?? ""}:${focusZone ?? ""}`;
     if (focusKey !== lastKey.current) {
       lastKey.current = focusKey;
       settled.current = false;
     }
 
-    if (selected && presetMode !== "desk") {
+    if (selected) {
       const runtime = getRuntime(selected);
       if (runtime?.visible) {
         goalTarget.current.set(runtime.x, 0.9, runtime.z);
         goalPos.current.set(runtime.x + 4.2, 5.2, runtime.z + 4.6);
       }
-    } else if (focusZone && ZONE_FOCUS[focusZone] && presetMode !== "desk" && presetMode !== "command") {
+    } else if (focusZone && ZONE_FOCUS[focusZone] && presetMode !== "command") {
       const focus = ZONE_FOCUS[focusZone];
       goalTarget.current.set(focus.x, 0.6, focus.z);
       goalPos.current.set(focus.x + 6.4, 7.2, focus.z + 7.1);
@@ -82,15 +91,8 @@ function PresetCamera() {
       goalTarget.current.set(...preset.target);
     }
 
-    if (presetMode === "desk" && parallax) {
-      goalPos.current.x += pointer.current.x * 0.18;
-      goalPos.current.y += -pointer.current.y * 0.08;
-      goalTarget.current.x += pointer.current.x * 0.35;
-      goalTarget.current.y += -pointer.current.y * 0.12;
-    }
-
     const blend = 1 - Math.exp(-dt * (settled.current ? 4 : 3.2));
-    if (!settled.current || presetMode === "desk") {
+    if (!settled.current) {
       camera.position.lerp(goalPos.current, blend);
       if (camera.position.distanceTo(goalPos.current) < 0.04) settled.current = true;
     }
@@ -103,14 +105,13 @@ function PresetCamera() {
     }
   });
 
-  const orbit = mode !== "desk";
+  // Not mounted at all on the desk, so no control can listen to the pointer there.
+  if (mode === "desk") return null;
   return (
     <OrbitControls
       ref={controls}
-      enabled={orbit}
       enableDamping
       dampingFactor={0.08}
-      enablePan={orbit}
       maxPolarAngle={Math.PI / 2.15}
       minDistance={4}
       maxDistance={28}
@@ -130,15 +131,18 @@ function FirstPersonCamera() {
 
   useEffect(() => {
     camera.position.copy(pos.current);
-    const onKey = (event: KeyboardEvent, down: boolean) => {
-      const key = event.key.toLowerCase();
-      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key) || key.startsWith("arrow")) {
-        event.preventDefault();
-      }
-      keys[down ? "add" : "delete"](key);
+    const down = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const { target } = event;
+      if (target instanceof Element && target.closest("input, textarea, [contenteditable='true']")) return;
+      const move = MOVE_BY_CODE[event.code] ?? MOVE_BY_KEY[event.key.toLowerCase()];
+      if (event.code.startsWith("Arrow") || event.key === " ") event.preventDefault();
+      if (move) held.set(event.code || event.key.toLowerCase(), move);
     };
-    const down = (event: KeyboardEvent) => onKey(event, true);
-    const up = (event: KeyboardEvent) => onKey(event, false);
+    const up = (event: KeyboardEvent) => {
+      held.delete(event.code || event.key.toLowerCase());
+    };
+    const release = () => held.clear();
     const look = (dx: number, dy: number) => {
       yaw.current -= dx * 0.0024;
       pitch.current = Math.max(-1.15, Math.min(1.15, pitch.current - dy * 0.0024));
@@ -166,6 +170,7 @@ function FirstPersonCamera() {
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
+    window.addEventListener("blur", release);
     window.addEventListener("mousemove", move);
     window.addEventListener("pointerup", pointerUp);
     gl.domElement.addEventListener("pointerdown", pointerDown);
@@ -173,33 +178,32 @@ function FirstPersonCamera() {
     return () => {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", release);
       window.removeEventListener("mousemove", move);
       window.removeEventListener("pointerup", pointerUp);
       gl.domElement.removeEventListener("pointerdown", pointerDown);
       gl.domElement.removeEventListener("dblclick", click);
       if (document.pointerLockElement) document.exitPointerLock();
-      keys.clear();
+      held.clear();
       useQgStore.getState().setWalkNearby(null);
     };
   }, [camera, gl]);
 
   useFrame((_, dt) => {
     const step = Math.min(dt, 0.05);
-    let forward = 0;
-    let strafe = 0;
-    if (keys.has("z") || keys.has("w") || keys.has("arrowup")) forward += 1;
-    if (keys.has("s") || keys.has("arrowdown")) forward -= 1;
-    if (keys.has("q") || keys.has("a") || keys.has("arrowleft")) strafe -= 1;
-    if (keys.has("d") || keys.has("arrowright")) strafe += 1;
+    const moves = new Set(held.values());
+    let forward = (moves.has("forward") ? 1 : 0) - (moves.has("back") ? 1 : 0);
+    let strafe = (moves.has("right") ? 1 : 0) - (moves.has("left") ? 1 : 0);
     const length = Math.hypot(forward, strafe) || 1;
     forward /= length;
     strafe /= length;
-    const running = keys.has("shift");
+    const running = moves.has("run");
     const maxSpeed = running ? 4.8 : 2.5;
     const sin = Math.sin(yaw.current);
     const cos = Math.cos(yaw.current);
-    const wishX = (sin * forward + cos * strafe) * maxSpeed;
-    const wishZ = (cos * forward - sin * strafe) * maxSpeed;
+    // Forward is (sin, cos), so the camera's right (forward x up) is (-cos, sin).
+    const wishX = (sin * forward - cos * strafe) * maxSpeed;
+    const wishZ = (cos * forward + sin * strafe) * maxSpeed;
     const blend = 1 - Math.exp(-step * 10);
     vel.current.x += (wishX - vel.current.x) * blend;
     vel.current.z += (wishZ - vel.current.z) * blend;

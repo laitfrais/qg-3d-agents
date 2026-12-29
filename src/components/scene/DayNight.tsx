@@ -4,6 +4,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { computeDayCycle } from "@/lib/day-cycle";
+import { useAerial } from "./wall-view";
 
 const skyVert = `
 varying vec3 vWorld;
@@ -27,6 +28,8 @@ void main() {
 `;
 
 export function DayNight() {
+  // Seen from above, the sky is only a backdrop: keep it neutral, day or night.
+  const aerial = useAerial();
   const sun = useRef<THREE.DirectionalLight>(null);
   const moon = useRef<THREE.Mesh>(null);
   const sunMesh = useRef<THREE.Mesh>(null);
@@ -67,8 +70,8 @@ export function DayNight() {
   useFrame(() => {
     const cycle = computeDayCycle();
     const sky = materialRef.current;
-    sky.uniforms.topColor.value.set(cycle.skyTop);
-    sky.uniforms.horizonColor.value.set(cycle.skyHorizon);
+    sky.uniforms.topColor.value.set(!aerial ? cycle.skyTop : cycle.isNight ? "#0d1220" : "#7f8da3");
+    sky.uniforms.horizonColor.value.set(!aerial ? cycle.skyHorizon : cycle.isNight ? "#232c42" : "#aab4c4");
     sky.uniforms.daylight.value = cycle.daylight;
     const sx = Math.cos(cycle.sunAngle) * 40;
     const sy = Math.sin(cycle.sunAngle) * 28;
@@ -95,11 +98,11 @@ export function DayNight() {
         </bufferGeometry>
         <pointsMaterial ref={starMat} color="#dbe7ff" size={0.35} transparent opacity={0.2} />
       </points>
-      <mesh ref={sunMesh}>
+      <mesh ref={sunMesh} visible={!aerial}>
         <sphereGeometry args={[1.6, 12, 12]} />
         <meshBasicMaterial color="#ffe08a" />
       </mesh>
-      <mesh ref={moon}>
+      <mesh ref={moon} visible={!aerial}>
         <sphereGeometry args={[1.1, 12, 12]} />
         <meshBasicMaterial color="#d5def2" />
       </mesh>

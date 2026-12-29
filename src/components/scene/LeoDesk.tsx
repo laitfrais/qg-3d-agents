@@ -9,6 +9,7 @@ import { LEO_DESK } from "@/lib/office-plan";
 import { effectiveLiveStatus } from "@/lib/status";
 import { useQgStore } from "@/lib/store";
 import { DeskLamp, DeskTable, Keyboard, Mug, Plant, profile, Radio } from "./desk/props";
+import { Figurines } from "./desk/figurines";
 import { folderTexture, padTexture, paperTexture, plateTexture, tabTexture } from "./desk/textures";
 
 const TOP = 0.78;
@@ -32,6 +33,7 @@ export function LeoDesk() {
       <Radio />
       <Plant />
       <Keyboard />
+      <Figurines />
     </group>
   );
 }
