@@ -62,6 +62,62 @@ function tint(root: THREE.Object3D, look: AvatarLook) {
   });
 }
 
+/** From standing hips down to the chair seat, in metres. */
+const SIT_DROP = 0.36;
+
+const from = new THREE.Vector3();
+const to = new THREE.Vector3();
+const wanted = new THREE.Vector3();
+const turn = new THREE.Quaternion();
+const world = new THREE.Quaternion();
+const parentWorld = new THREE.Quaternion();
+
+/** Turns `bone` so that the segment toward `child` points along `direction` (world). */
+function aim(bone: THREE.Object3D, child: THREE.Object3D, direction: THREE.Vector3) {
+  bone.updateWorldMatrix(true, true);
+  bone.getWorldPosition(from);
+  child.getWorldPosition(to).sub(from).normalize();
+  turn.setFromUnitVectors(to, direction);
+  bone.getWorldQuaternion(world).premultiply(turn);
+  bone.parent!.getWorldQuaternion(parentWorld).invert();
+  bone.quaternion.copy(parentWorld.multiply(world));
+}
+
+/*
+ * Thighs forward, shins down. The feet of these rigs hang from the root (IK
+ * targets), so they are moved to the end of the shins. Names have no dot:
+ * GLTFLoader strips it.
+ */
+function bendLegs(holder: THREE.Object3D, model: THREE.Object3D, saved: Map<THREE.Object3D, [THREE.Vector3, THREE.Quaternion]>) {
+  holder.getWorldQuaternion(world);
+  const forward = new THREE.Vector3(0, -0.08, 1).normalize().applyQuaternion(world);
+  for (const side of ["L", "R"]) {
+    const upper = model.getObjectByName(`UpperLeg${side}`);
+    const lower = model.getObjectByName(`LowerLeg${side}`);
+    const foot = model.getObjectByName(`Foot${side}`);
+    if (!upper || !lower || !foot?.parent) continue;
+    // The shin bone has no child: remember where the ankle sits on it, once, before bending.
+    let ankle = lower.userData.ankle as THREE.Object3D | undefined;
+    if (!ankle) {
+      lower.updateWorldMatrix(true, false);
+      foot.updateWorldMatrix(true, false);
+      ankle = new THREE.Object3D();
+      ankle.position.copy(lower.worldToLocal(foot.getWorldPosition(to)));
+      lower.add(ankle);
+      lower.userData.ankle = ankle;
+    }
+    for (const bone of [upper, lower, foot]) {
+      if (!saved.has(bone)) saved.set(bone, [bone.position.clone(), bone.quaternion.clone()]);
+    }
+    aim(upper, lower, forward);
+    aim(lower, ankle, wanted.set(0, -1, 0));
+    ankle.updateWorldMatrix(true, false);
+    ankle.getWorldPosition(to);
+    foot.parent.updateWorldMatrix(true, false);
+    foot.position.copy(foot.parent.worldToLocal(to));
+  }
+}
+
 export function CharacterModel({
   url,
   look,
@@ -97,21 +153,31 @@ export function CharacterModel({
     };
   }, [actions, pose]);
 
+  const body = useRef<THREE.Group>(null);
+  /** Leg bones as they were before sitting down. */
+  const standing = useRef(new Map<THREE.Object3D, [THREE.Vector3, THREE.Quaternion]>());
+
   useFrame(() => {
-    if (pose !== "sit" && pose !== "type") return;
-    const left = model.getObjectByName("UpperLeg.L");
-    const right = model.getObjectByName("UpperLeg.R");
-    const lowerL = model.getObjectByName("LowerLeg.L");
-    const lowerR = model.getObjectByName("LowerLeg.R");
-    if (left) left.rotation.x = -1.15;
-    if (right) right.rotation.x = -1.15;
-    if (lowerL) lowerL.rotation.x = 1.25;
-    if (lowerR) lowerR.rotation.x = 1.25;
+    const seated = pose === "sit" || pose === "type";
+    // The whole figure goes down onto the seat; the legs are bent below.
+    if (body.current) body.current.position.y = seated ? -SIT_DROP : 0;
+    if (seated) {
+      if (group.current) bendLegs(group.current, model, standing.current);
+      return;
+    }
+    // The mixer only rewrites values that change, so put the legs back ourselves.
+    for (const [bone, [position, quaternion]] of standing.current) {
+      bone.position.copy(position);
+      bone.quaternion.copy(quaternion);
+    }
+    standing.current.clear();
   });
 
   return (
     <group ref={group}>
-      <primitive object={model} />
+      <group ref={body}>
+        <primitive object={model} />
+      </group>
     </group>
   );
 }

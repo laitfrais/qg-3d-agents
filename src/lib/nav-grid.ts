@@ -1,5 +1,5 @@
 import { NAV, WALL_BOXES, pointInAabb, pointWalkableBase, type Aabb } from "./building-plan";
-import { FURNITURE_OBSTACLES } from "./office-plan";
+import { FURNITURE_OBSTACLES } from "./furniture-plan";
 
 export type NavGrid = {
   cols: number;

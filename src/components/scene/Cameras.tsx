@@ -5,7 +5,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { WALL_BOXES, pointInAabb, pointWalkableBase, ZONE_FOCUS } from "@/lib/building-plan";
-import { FIRST_PERSON_OBSTACLES } from "@/lib/office-plan";
+import { FIRST_PERSON_OBSTACLES } from "@/lib/furniture-plan";
 import { getRuntime } from "@/lib/office-sim";
 import { useQgStore, type CameraMode } from "@/lib/store";
 
@@ -29,7 +29,7 @@ const held = new Map<string, Move>();
 
 const PRESETS: Record<Exclude<CameraMode, "fpv">, { position: [number, number, number]; target: [number, number, number]; fov: number }> = {
   desk: { position: [-0.08, 1.7, -3.58], target: [0.02, 0.66, 0.35], fov: 54 },
-  openspace: { position: [0.2, 7.4, 10.2], target: [0, 0.4, 2.5], fov: 48 },
+  openspace: { position: [0.2, 20.5, 18], target: [0, 0, 1.0], fov: 42 },
   command: { position: [0, 15, 9.5], target: [0, 0.4, -0.8], fov: 42 },
 };
 
@@ -114,7 +114,7 @@ function PresetCamera() {
       dampingFactor={0.08}
       maxPolarAngle={Math.PI / 2.15}
       minDistance={4}
-      maxDistance={28}
+      maxDistance={40}
       target={PRESETS[mode === "fpv" ? "desk" : mode].target}
     />
   );

@@ -47,6 +47,12 @@ if (speak.length === 0) failures.push("no path from the waiting line to Léo's d
 const hector = findPath(3.15, -2.57, -7.4, -9.98, grid);
 if (hector.length === 0) failures.push("no path from Hector's desk to Salle Vilaoui");
 
+const margot = DESK_BY_ID.get("perso-01");
+if (!margot) failures.push("missing perso desk");
+else if (findPath(margot.seatX, margot.seatZ, 0, 0.5, grid).length === 0) {
+  failures.push("no path from Vie de Léo to Léo's desk");
+}
+
 console.log(
   JSON.stringify(
     {

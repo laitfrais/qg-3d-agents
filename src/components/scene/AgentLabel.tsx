@@ -10,14 +10,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { agentInitials } from "@/lib/display";
 import type { AgentRecord } from "@/lib/types";
+import { useQgStore } from "@/lib/store";
+import { placeLabel, releaseLabel } from "./label-layout";
+import { sightFrom } from "./label-sight";
 
 /** Canvas pixels per on-screen pixel, so the text stays crisp. */
 const RESOLUTION = 3;
 const PHOTO = 38;
 const PAD = 7;
 const GAP = 8;
-/** Screen band covered by the top HUD buttons. */
-const HUD_HEIGHT = 56;
 /** How far the tag is pulled toward the camera, so its own agent cannot hide it. */
 const PULL = 0.7;
 
@@ -142,6 +143,7 @@ function paint({ name, status, color, subject }: Content, photo: HTMLImageElemen
 }
 
 const anchor = new THREE.Vector3();
+const projected = new THREE.Vector3();
 
 export function AgentLabel({
   agent,
@@ -150,6 +152,7 @@ export function AgentLabel({
   subject,
   height,
   emphasis,
+  rank,
 }: {
   agent: AgentRecord;
   status: string;
@@ -159,6 +162,8 @@ export function AgentLabel({
   height: number;
   /** Size multiplier: the speaker reads slightly larger than the queue. */
   emphasis: number;
+  /** Who keeps its spot when tags collide: lower first. */
+  rank: number;
 }) {
   const sprite = useRef<THREE.Sprite>(null);
   const photo = usePhoto(agent);
@@ -168,32 +173,59 @@ export function AgentLabel({
   );
   useEffect(() => () => label.texture.dispose(), [label]);
 
-  useFrame(({ camera, size }) => {
+  useEffect(() => () => releaseLabel(agent.id), [agent.id]);
+
+  useFrame(({ camera, size, gl }) => {
     const node = sprite.current;
     if (!node?.parent || !(camera instanceof THREE.PerspectiveCamera)) return;
     node.parent.getWorldPosition(anchor);
+    // Seated at the desk, agents seen through glass get a faded tag, those behind a wall none.
+    const desk = useQgStore.getState().cameraMode === "desk";
+    const sight = desk ? sightFrom(camera.position.x, camera.position.z, anchor.x, anchor.z) : "clear";
+    node.visible = sight !== "wall" && node.parent.visible;
+    if (!node.visible) {
+      releaseLabel(agent.id);
+      return;
+    }
+    const faded = sight === "glass";
+    const material = node.material as THREE.SpriteMaterial;
+    material.opacity = faded ? 0.72 : 1;
+    // Never half cut by a door frame: a tag is shown whole or not at all.
+    material.depthTest = !desk;
+
     anchor.y += height;
     const distance = camera.position.distanceTo(anchor);
     // Moving along the view ray keeps the same spot on screen; walls still occlude.
     anchor.lerp(camera.position, Math.min(PULL, distance / 2) / distance);
     node.position.copy(anchor);
     node.parent.worldToLocal(node.position);
+    projected.copy(anchor).project(camera);
     anchor.applyMatrix4(camera.matrixWorldInverse);
     const depth = -anchor.z;
     if (depth <= 0) return;
 
     // Constant size on screen up close, gently smaller far away.
     const fit = THREE.MathUtils.clamp(size.height / 900, 0.68, 1.15);
-    const pixels = fit * emphasis * THREE.MathUtils.clamp(9 / distance, 0.7, 1);
+    const pixels = fit * emphasis * (faded ? 0.82 : 1) * THREE.MathUtils.clamp(9 / distance, 0.7, 1);
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
     const worldPerPixel = (2 * depth * tan) / size.height;
-    node.scale.set(label.width * pixels * worldPerPixel, label.height * pixels * worldPerPixel, 1);
-
-    // Slide the tag down rather than letting it disappear under the top HUD.
-    const bottomY = size.height / 2 - anchor.y / worldPerPixel;
+    const wide = label.width * pixels;
     const tall = label.height * pixels;
-    const overflow = bottomY > 0 ? HUD_HEIGHT - (bottomY - tall) : 0;
-    node.center.set(0.5, THREE.MathUtils.clamp(overflow / tall, 0, 1));
+    node.scale.set(wide * worldPerPixel, tall * worldPerPixel, 1);
+
+    const x = ((projected.x + 1) / 2) * size.width;
+    const y = ((1 - projected.y) / 2) * size.height;
+    // Off screen tags neither move nor push the others.
+    if (x < -wide / 2 || x > size.width + wide / 2 || y < 0 || y - tall > size.height) {
+      releaseLabel(agent.id);
+      node.center.set(0.5, 0);
+      return;
+    }
+    const wanted = { left: x - wide / 2, top: y - tall, right: x + wide / 2, bottom: y };
+    const { dx, dy, hidden } = placeLabel(agent.id, rank + (faded ? 100 : 0) + distance / 1000, wanted, gl.domElement);
+    node.center.set(0.5 - dx / wide, dy / tall);
+    // Faded rather than `visible`, which the next frame recomputes from the walls.
+    if (hidden) material.opacity = 0;
   });
 
   return (

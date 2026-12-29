@@ -125,6 +125,13 @@ export const AVATAR_LOOKS: Record<string, AvatarLook> = {
     glasses: "square",
     pants: "#2a3140",
   }),
+  "61c2659b-3761-40bf-b391-7b3a508a0464": look({
+    skin: "#eec3a4",
+    hair: "#7a3f22",
+    hairStyle: "wavy",
+    shirt: "#d96c4f",
+    pants: "#34405c",
+  }),
 };
 
 export function lookFor(externalId: string): AvatarLook {
@@ -140,6 +147,7 @@ export const FEMALE_AGENTS = new Set([
   "a853968a-5872-4e92-9c78-7a6941aff3dc",
   "5a8272ec-a110-40c8-af76-9085e0e711ec",
   "8e3ea70e-e41f-4f03-8367-e9f5b3c6dc93",
+  "61c2659b-3761-40bf-b391-7b3a508a0464",
 ]);
 
 export const LEO_LOOK: AvatarLook = look({

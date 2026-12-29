@@ -25,6 +25,7 @@ AGENTS = {
     "8e3ea70e-e41f-4f03-8367-e9f5b3c6dc93": "Mathilde",
     "8b636d3c-aa2f-45f0-8b7f-85970a260710": "Thomas",
     "70db99e2-8381-45a5-8a2c-166aba0f54ec": "Grok Bot",
+    "61c2659b-3761-40bf-b391-7b3a508a0464": "Margot",
 }
 
 

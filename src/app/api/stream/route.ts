@@ -54,12 +54,23 @@ export async function GET(request: Request) {
         )
         .subscribe();
 
+      // Its own channel: a missing table (migration not applied yet) must not break the others.
+      const inboxChannel = supabase
+        .channel(`qg-server-inbox-${worldId}`)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "inbox_items", filter: `world_id=eq.${worldId}` },
+          () => send("refresh", { reason: "inbox" }),
+        )
+        .subscribe();
+
       const heartbeat = setInterval(() => send("ping", { t: Date.now() }), 15000);
       const close = () => {
         if (closed) return;
         closed = true;
         clearInterval(heartbeat);
         void supabase.removeChannel(channel);
+        void supabase.removeChannel(inboxChannel);
         try {
           controller.close();
         } catch {

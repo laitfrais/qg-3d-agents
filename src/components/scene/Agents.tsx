@@ -114,8 +114,9 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
           status={note ? "Réponse transmise" : stale ? "Silencieux" : STATUS_LABEL[labelStatus]}
           color={stale ? "#9ca3af" : STATUS_COLOR[labelStatus]}
           subject={subject}
-          height={pose === "sit" || pose === "type" ? 1.76 : 1.99}
+          height={pose === "sit" || pose === "type" ? 1.62 : 1.99}
           emphasis={queued && !speaking ? 0.86 : 1}
+          rank={speaking ? 0 : queued ? 1 : 2}
         />
       ) : null}
     </group>

@@ -1,0 +1,222 @@
+import { readFileSync } from "node:fs";
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { BUILDING, DOORWAYS, WALL_BOXES, ZONE_BOUNDS, pointInAabb, pointWalkableBase, type Aabb } from "../src/lib/building-plan";
+import { DECOR, FIRST_PERSON_OBSTACLES, FURNITURE, MODEL_SIZE, deskSet, footprint, onFloor, type Furnishing, type ModelName } from "../src/lib/furniture-plan";
+import { getNavGrid } from "../src/lib/nav-grid";
+import { BREAK_SPOTS, DESKS, MAILBOXES, MEETING_SLOTS, SPEAK_SLOT, WAIT_SLOTS } from "../src/lib/office-plan";
+import { findPath } from "../src/lib/pathfinding";
+
+const failures: string[] = [];
+const check = (ok: boolean, message: string) => {
+  if (!ok) failures.push(message);
+};
+
+/** Real geometry: size of each model, and which side its backrest is on. */
+async function checkModels() {
+  Object.assign(globalThis, { self: globalThis });
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  // Texture decoding needs a browser; only the geometry matters here.
+  const quiet = console.error;
+  console.error = () => {};
+  for (const name of Object.keys(MODEL_SIZE) as ModelName[]) {
+    const file = readFileSync(new URL(`../public/models/furniture/${name}.glb`, import.meta.url));
+    const data = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
+    const { scene } = await loader.parseAsync(data, "");
+    scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(scene, true);
+    const size = box.getSize(new THREE.Vector3()).toArray();
+    check(size.every((value, i) => Math.abs(value - MODEL_SIZE[name][i]) < 0.003), `${name}: MODEL_SIZE differs from the GLB (${size})`);
+    if (!["chairdesk", "kaykit-chair", "loungesofa", "loungechair"].includes(name)) continue;
+    const middle = box.getCenter(new THREE.Vector3());
+    let top = 0;
+    let count = 0;
+    scene.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const points = mesh.geometry.attributes.position;
+      const vertex = new THREE.Vector3();
+      for (let i = 0; i < points.count; i += 1) {
+        vertex.fromBufferAttribute(points, i).applyMatrix4(mesh.matrixWorld);
+        if (vertex.y < box.min.y + size[1] * 0.75) continue;
+        top += vertex.z - middle.z;
+        count += 1;
+      }
+    });
+    check(count > 0 && top / count < -0.02, `${name}: backrest is not on -Z, rotations would be wrong`);
+  }
+  console.error = quiet;
+}
+
+const forward = (piece: { rotY: number }) => ({ x: Math.sin(piece.rotY), z: Math.cos(piece.rotY) });
+
+/** Cosine between the way a piece faces and the direction to a point. */
+function facing(piece: Furnishing, x: number, z: number): number {
+  const f = forward(piece);
+  return (f.x * (x - piece.x) + f.z * (z - piece.z)) / Math.hypot(x - piece.x, z - piece.z);
+}
+
+function checkDesks() {
+  for (const slot of DESKS) {
+    const [desk, chair, screen, keys] = deskSet(slot);
+    for (const piece of [desk, chair, screen, keys]) {
+      check(FURNITURE.some((item) => item.id === piece.id && item.x === piece.x && item.z === piece.z), `${piece.id}: not the derived piece`);
+    }
+    const front = forward(desk);
+    const ahead = (chair.x - desk.x) * front.x + (chair.z - desk.z) * front.z;
+    const aside = Math.abs((chair.x - desk.x) * front.z - (chair.z - desk.z) * front.x);
+    check(ahead > 0.6 && ahead < 0.8 && aside < 0.01, `${chair.id}: not tucked in front of its desk (${ahead}, ${aside})`);
+    check(chair.x === slot.seatX && chair.z === slot.seatZ, `${chair.id}: not on the seat the agent uses`);
+    check(facing(chair, desk.x, desk.z) > 0.99, `${chair.id}: does not face its desk`);
+    check(facing(screen, chair.x, chair.z) > 0.99, `${screen.id}: does not face the seat`);
+    check((screen.x - desk.x) * front.x + (screen.z - desk.z) * front.z < 0, `${screen.id}: not at the back of the desk`);
+    for (const piece of [screen, keys]) {
+      const box = footprint(piece);
+      const top = footprint(desk);
+      check(box.minX >= top.minX && box.maxX <= top.maxX && box.minZ >= top.minZ && box.maxZ <= top.maxZ, `${piece.id}: hangs off its desk`);
+    }
+  }
+}
+
+const overlap = (a: Aabb, b: Aabb) =>
+  Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) > 0.001 && Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ) > 0.001;
+
+function checkPlacement() {
+  const ids = new Set(FURNITURE.map((piece) => piece.id));
+  check(ids.size === FURNITURE.length, "duplicate furniture ids");
+  const floor = FURNITURE.filter(onFloor);
+  floor.forEach((piece, i) => {
+    const box = footprint(piece);
+    for (const wall of WALL_BOXES) check(!overlap(box, wall), `${piece.id} intersects wall ${wall.id}`);
+    for (const other of floor.slice(i + 1)) check(!overlap(box, footprint(other)), `${piece.id} intersects ${other.id}`);
+  });
+  for (const piece of FURNITURE) {
+    const box = footprint(piece);
+    const room = ZONE_BOUNDS[piece.room];
+    check(Boolean(room), `${piece.id}: unknown room ${piece.room}`);
+    if (!room) continue;
+    // The corridor zone spans the whole floor between the rooms: use the central one.
+    const bounds = piece.room === "corridor" ? { minX: -12.65, maxX: 12.65, minZ: 2.95, maxZ: 4.65 } : room;
+    // Room bounds sit up to 0.3 inside the wall faces.
+    const slack = 0.31;
+    check(
+      box.minX >= bounds.minX - slack && box.maxX <= bounds.maxX + slack && box.minZ >= bounds.minZ - slack && box.maxZ <= bounds.maxZ + slack,
+      `${piece.id}: outside room ${piece.room}`,
+    );
+    check(Math.abs(box.minX) <= BUILDING.maxX && box.maxX <= BUILDING.maxX, `${piece.id}: outside the building`);
+  }
+}
+
+/** A sofa or armchair backs onto a wall or faces a coffee table. */
+function checkLounge() {
+  const tables = DECOR.filter((piece) => piece.kind === "coffee-table");
+  for (const piece of DECOR.filter((item) => item.kind === "seat")) {
+    const f = forward(piece);
+    const table = tables.find((item) => item.room === piece.room && facing(piece, item.x, item.z) > 0.9 && Math.hypot(item.x - piece.x, item.z - piece.z) < 1.6);
+    const half = (Math.abs(f.x) > 0.5 ? piece.width : piece.depth) / 2;
+    const bx = piece.x - f.x * (half + 0.12);
+    const bz = piece.z - f.z * (half + 0.12);
+    const backed = WALL_BOXES.some((wall) => pointInAabb(bx, bz, wall));
+    check(Boolean(table) || backed, `${piece.id}: floats mid-room (no wall behind, no table in front)`);
+    check(Boolean(table), `${piece.id}: does not face a coffee table`);
+  }
+}
+
+function checkPlan() {
+  for (const door of DOORWAYS) {
+    const [dx, dz] = door.alongZ ? [0, 1] : [1, 0];
+    // The opening is free of wall over its whole width...
+    for (const t of [-0.45, 0, 0.45]) {
+      const x = door.x + dx * door.width * t;
+      const z = door.z + dz * door.width * t;
+      check(!WALL_BOXES.some((wall) => pointInAabb(x, z, wall)), `door ${door.id}: blocked by a wall`);
+    }
+    // ...and framed by wall on both sides.
+    for (const side of [-1, 1]) {
+      const x = door.x + dx * side * (door.width / 2 + 0.1);
+      const z = door.z + dz * side * (door.width / 2 + 0.1);
+      check(WALL_BOXES.some((wall) => pointInAabb(x, z, wall)), `door ${door.id}: no wall beside the opening`);
+    }
+    // Nothing stands on the threshold, on either side.
+    const threshold: Aabb = {
+      id: door.id,
+      minX: door.x - (dx ? door.width / 2 - 0.1 : 0.7),
+      maxX: door.x + (dx ? door.width / 2 - 0.1 : 0.7),
+      minZ: door.z - (dz ? door.width / 2 - 0.1 : 0.7),
+      maxZ: door.z + (dz ? door.width / 2 - 0.1 : 0.7),
+    };
+    for (const piece of FURNITURE.filter(onFloor)) {
+      check(!overlap(threshold, footprint(piece)), `door ${door.id}: ${piece.id} stands in the way`);
+    }
+  }
+
+  const grid = getNavGrid();
+  const reach = (from: { x: number; z: number }, to: { x: number; z: number }) => {
+    const path = findPath(from.x, from.z, to.x, to.z, grid);
+    const end = path[path.length - 1];
+    return Boolean(end) && Math.hypot(end.x - to.x, end.z - to.z) < 0.6;
+  };
+  const targets: Array<{ id: string; x: number; z: number }> = [
+    ...DESKS.map((slot) => ({ id: `seat ${slot.id}`, x: slot.seatX, z: slot.seatZ })),
+    ...Object.values(BREAK_SPOTS).flat(),
+    ...WAIT_SLOTS,
+    ...MEETING_SLOTS,
+    ...Object.values(MAILBOXES).map((box) => ({ id: box.id, x: box.standX, z: box.standZ })),
+    { id: "detente", x: 0, z: -8.5 },
+    { id: "side corridor west", x: -11.8, z: -1.3 },
+    { id: "side corridor east", x: 11.8, z: -1.3 },
+  ];
+  for (const target of targets) check(reach(SPEAK_SLOT, target), `no path from Léo's desk to ${target.id}`);
+  // Each side corridor links the two corridors on its own.
+  for (const x of [-11.8, 11.8]) {
+    const path = findPath(x, -6.1, x, 3.8, grid);
+    check(path.length > 0 && path.every((point) => Math.abs(point.x - x) < 1), `side corridor at x=${x} is a dead end`);
+  }
+}
+
+/** Walk mode has its own collisions (chairs, wider body): flood fill from the start point. */
+function checkWalkMode() {
+  const step = 0.1;
+  const boxes = [...WALL_BOXES, ...FIRST_PERSON_OBSTACLES];
+  const free = (x: number, z: number) => pointWalkableBase(x, z) && !boxes.some((box) => pointInAabb(x, z, box, 0.28));
+  const seen = new Set<string>();
+  const queue: Array<[number, number]> = [[9, 4]];
+  while (queue.length > 0) {
+    const [i, j] = queue.pop()!;
+    const key = `${i},${j}`;
+    if (seen.has(key) || !free(i * step, j * step)) continue;
+    seen.add(key);
+    queue.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
+  }
+  for (const room of Object.values(ZONE_BOUNDS)) {
+    if (room.id === "waiting") continue;
+    const entered = [...seen].some((key) => {
+      const [i, j] = key.split(",").map(Number);
+      return pointInAabb(i * step, j * step, room);
+    });
+    check(entered, `walk mode cannot enter ${room.id}`);
+  }
+  // Both sides of every doorway.
+  for (const door of DOORWAYS) {
+    for (const side of [-0.7, 0.7]) {
+      const x = door.x + (door.alongZ ? side : 0);
+      const z = door.z + (door.alongZ ? 0 : side);
+      check(seen.has(`${Math.round(x / step)},${Math.round(z / step)}`), `walk mode cannot cross door ${door.id}`);
+    }
+  }
+}
+
+async function main() {
+  await checkModels();
+  checkDesks();
+  checkPlacement();
+  checkLounge();
+  checkPlan();
+  checkWalkMode();
+  console.log(JSON.stringify({ desks: DESKS.length, furniture: FURNITURE.length, doors: DOORWAYS.length, failures: [...new Set(failures)] }, null, 2));
+  if (failures.length > 0) process.exit(1);
+}
+
+void main();

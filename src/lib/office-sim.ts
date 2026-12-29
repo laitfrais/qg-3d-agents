@@ -1,5 +1,6 @@
 import { DESK_BY_ID, BREAK_SPOTS, MAILBOXES, MEETING_SLOTS, SPEAK_SLOT, WAIT_SLOTS, type StandSlot } from "./office-plan";
 import { findPath } from "./pathfinding";
+import { besideSeat } from "./furniture-plan";
 import { getNpcAction } from "./npc-actions";
 import { SEED_WORLD } from "./seed-world";
 import { effectiveLiveStatus, isLiveOverride, normalizeStatus } from "./status";
@@ -104,7 +105,7 @@ function ensureRuntime(id: string): AgentRuntime {
     id,
     x: desk?.seatX ?? 0,
     z: desk?.seatZ ?? 0,
-    yaw: desk?.rotY ?? 0,
+    yaw: desk ? desk.rotY + Math.PI : 0,
     pose: "sit",
     walkDistance: 0,
     path: [],
@@ -167,12 +168,12 @@ function arrive(runtime: AgentRuntime, pose: Pose, yaw: number) {
   runtime.yaw = yaw;
 }
 
-function deskGoal(agentId: string): { x: number; z: number; yaw: number; slotId: string } | null {
+function deskGoal(agentId: string): { x: number; z: number; yaw: number; slotId: string; beside: { x: number; z: number } } | null {
   const agent = SEED_WORLD.agents.find((item) => item.id === agentId);
   if (!agent) return null;
   const desk = DESK_BY_ID.get(agent.deskSlot);
   if (!desk) return null;
-  return { x: desk.seatX, z: desk.seatZ, yaw: desk.rotY + Math.PI, slotId: desk.id };
+  return { x: desk.seatX, z: desk.seatZ, yaw: desk.rotY + Math.PI, slotId: desk.id, beside: besideSeat(desk) };
 }
 
 function scheduleActivity(agentId: string, now: Date): { kind: string; slot?: StandSlot } {
@@ -250,7 +251,7 @@ export function startContact(from: string, to: string[], summary: string, now = 
     if (goal) {
       sendToSlot(
         sender,
-        { id: `visit-${recipients[0]}`, x: goal.x + 0.7, z: goal.z + 0.4, yaw: goal.yaw },
+        { id: `visit-${recipients[0]}`, ...goal.beside, yaw: goal.yaw },
         "contact",
         "Visite",
       );
@@ -368,13 +369,15 @@ function decide(runtime: AgentRuntime, nowMs: number, clock: Date) {
   }
 
   if (isLiveOverride(status)) {
-    if (runtime.activity !== "desk" || runtime.pose === "walk") sendToDesk(runtime);
+    // Already on the way: planning again would pull back to the cell centre.
+    if (runtime.activity !== "desk" || (runtime.pose !== "walk" && runtime.pose !== "sit")) sendToDesk(runtime);
     runtime.visible = true;
     return;
   }
 
   if (status === "absent" || status === "error") {
-    if (runtime.activity !== "desk" || runtime.pose === "walk") sendToDesk(runtime);
+    // Already on the way: planning again would pull back to the cell centre.
+    if (runtime.activity !== "desk" || (runtime.pose !== "walk" && runtime.pose !== "sit")) sendToDesk(runtime);
     runtime.visible = true;
     return;
   }
@@ -465,12 +468,12 @@ function tickHector(nowMs: number) {
     if (runtime.activity !== "errand" || runtime.slotId !== `errand-${hectorErrand.targetId}`) {
       sendToSlot(
         runtime,
-        { id: `errand-${hectorErrand.targetId}`, x: goal.x + 0.75, z: goal.z + 0.35, yaw: goal.yaw },
+        { id: `errand-${hectorErrand.targetId}`, ...goal.beside, yaw: goal.yaw },
         "errand",
         "consigne de Léo",
       );
     }
-    if (runtime.pose !== "walk" && Math.hypot(runtime.x - (goal.x + 0.75), runtime.z - (goal.z + 0.35)) < 0.45) {
+    if (runtime.pose !== "walk" && Math.hypot(runtime.x - goal.beside.x, runtime.z - goal.beside.z) < 0.45) {
       hectorErrand = { ...hectorErrand, phase: "hold", until: nowMs + 3500 };
       runtime.badge = "consigne de Léo";
     }

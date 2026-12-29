@@ -12,6 +12,7 @@ const MODELS: Record<string, string> = {
   "e5e6ef64-7976-4b58-9c75-ecc9ea077e87": "/models/characters/men-Casual_Character.glb",
   "8e3ea70e-e41f-4f03-8367-e9f5b3c6dc93": "/models/characters/women-Worker.glb",
   "8b636d3c-aa2f-45f0-8b7f-85970a260710": "/models/characters/men-Worker.glb",
+  "61c2659b-3761-40bf-b391-7b3a508a0464": "/models/characters/women-Formal.glb",
 };
 
 export const LEO_MODEL = "/models/characters/men-Business_Man.glb";

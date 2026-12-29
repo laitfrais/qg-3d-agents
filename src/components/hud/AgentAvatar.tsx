@@ -16,8 +16,9 @@ export function AgentAvatar({ agent, size = 28 }: { agent: AgentRecord; size?: n
       <AvatarImage
         src={src}
         alt=""
-        onError={() => {
-          if (remote && src === local) setFailedId(agent.id);
+        onLoadingStatusChange={(status) => {
+          // Radix only mounts the <img> once loaded, so onError never fires.
+          if (status === "error" && remote && src === local) setFailedId(agent.id);
         }}
       />
       <AvatarFallback>{agentInitials(agent.name)}</AvatarFallback>

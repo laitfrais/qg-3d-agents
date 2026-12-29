@@ -30,6 +30,7 @@ export const ZONE_IDS = [
   "bedrock",
   "palajava",
   "recube",
+  "perso",
   "corridor",
 ] as const;
 

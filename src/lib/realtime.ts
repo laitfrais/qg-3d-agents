@@ -1,5 +1,6 @@
 "use client";
 
+import type { InboxItem } from "./inbox";
 import { useQgStore } from "./store";
 import { normalizeStatus } from "./status";
 import type { ActivityEvent, AgentRecord, AgentStateRecord, ChatMessage, LeoMessage, ValidationItem } from "./types";
@@ -13,6 +14,7 @@ type WorldPayload = {
   events: ActivityEvent[];
   validations: ValidationItem[];
   leoMessages: LeoMessage[];
+  inbox: InboxItem[];
   liveData: Record<string, Record<string, unknown>>;
   error?: string;
 };

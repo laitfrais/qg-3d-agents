@@ -28,6 +28,31 @@ const SENSITIVE_TEXT = [
 ];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const GROK_BOT_ID = "70db99e2-8381-45a5-8a2c-166aba0f54ec";
+const HECTOR_ID = "e8647bea-acaa-48eb-b05f-8ce95ced5caa";
+const INBOX_WRITERS = new Set([HECTOR_ID, "70db99e2-8381-45a5-8a2c-166aba0f54ec"]);
+const INBOX_TYPES = new Set(["inbox_upsert", "inbox_resolve", "inbox_sync"]);
+const INBOX_KEYS: Record<string, Set<string>> = {
+  inbox_upsert: new Set(["type", "items"]),
+  inbox_resolve: new Set(["type", "external_keys"]),
+  inbox_sync: new Set(["type", "source", "pending_keys"]),
+};
+const INBOX_ITEM_KEYS = new Set([
+  "source",
+  "external_key",
+  "person_name",
+  "avatar_url",
+  "subject",
+  "permalink",
+  "received_at",
+]);
+const INBOX_SOURCES = new Set(["slack", "discord", "whatsapp", "autre"]);
+const EXTERNAL_KEY = /^[A-Za-z0-9._:\/#@=+-]{1,200}$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/;
+const INBOX_MAX_ITEMS = 100;
+const INBOX_MAX_KEYS = 500;
+// Chat permalinks carry long numeric ids (Discord snowflakes) that look like card numbers.
+const CHAT_HOSTS = /(^|\.)(discord\.com|discordapp\.com|discordapp\.net|slack\.com|slack-edge\.com)$/;
+
 const RATE_LIMIT = 30;
 const RATE_WINDOW_MS = 60_000;
 
@@ -102,6 +127,201 @@ function validateStatus(record: Record<string, unknown>): { ok: true; report: St
   return { ok: true, report: { agent, statusCode, summary, link: link.link, question, idempotencyKey: idem.key } };
 }
 
+type InboxEntry = {
+  source: string;
+  external_key: string;
+  person_name: string;
+  avatar_url: string | null;
+  subject: string;
+  permalink: string | null;
+  received_at: string;
+};
+
+type InboxCommand =
+  | { type: "inbox_upsert"; items: InboxEntry[] }
+  | { type: "inbox_resolve"; externalKeys: string[] }
+  | { type: "inbox_sync"; source: string; pendingKeys: string[] };
+
+function parseInboxUrl(value: unknown): { ok: true; link: string | null } | { ok: false; error: string } {
+  if (value == null || value === "") return { ok: true, link: null };
+  if (typeof value !== "string" || value.trim().length > 500) return { ok: false, error: "lien_invalide" };
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return { ok: false, error: "lien_invalide" };
+    if (parsed.username || parsed.password) return { ok: false, error: "lien_invalide" };
+    let checked = parsed.toString();
+    if (CHAT_HOSTS.test(parsed.hostname)) checked = checked.replace(/\/\d{15,22}(?=[\/?#.]|$)/g, "/id");
+    if (sensitive(checked)) return { ok: false, error: "donnee_sensible" };
+    return { ok: true, link: parsed.toString() };
+  } catch {
+    return { ok: false, error: "lien_invalide" };
+  }
+}
+
+function parseKeys(value: unknown, allowEmpty: boolean): string[] | null {
+  if (!Array.isArray(value) || value.length > INBOX_MAX_KEYS || (!allowEmpty && value.length === 0)) return null;
+  if (!value.every((key) => typeof key === "string" && EXTERNAL_KEY.test(key))) return null;
+  return [...new Set(value as string[])];
+}
+
+function parseInboxEntry(value: unknown): { ok: true; entry: InboxEntry } | { ok: false; error: string } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "element_invalide" };
+  const item = value as Record<string, unknown>;
+  for (const key of Object.keys(item)) {
+    if (!INBOX_ITEM_KEYS.has(key) || FORBIDDEN_KEY.test(key)) return { ok: false, error: "champ_interdit" };
+  }
+  const source = typeof item.source === "string" ? item.source : "";
+  if (!INBOX_SOURCES.has(source)) return { ok: false, error: "source_invalide" };
+  const externalKey = typeof item.external_key === "string" ? item.external_key : "";
+  if (!EXTERNAL_KEY.test(externalKey)) return { ok: false, error: "cle_invalide" };
+  const personName = typeof item.person_name === "string" ? item.person_name.trim() : "";
+  if (!personName || [...personName].length > 80) return { ok: false, error: "nom_invalide" };
+  const subject = typeof item.subject === "string" ? item.subject.replace(/\s+/g, " ").trim() : "";
+  if (!subject || [...subject].length > 80) return { ok: false, error: "sujet_invalide" };
+  if (sensitive(personName) || sensitive(subject)) return { ok: false, error: "donnee_sensible" };
+  const avatar = parseInboxUrl(item.avatar_url);
+  if (!avatar.ok) return avatar;
+  const permalink = parseInboxUrl(item.permalink);
+  if (!permalink.ok) return permalink;
+  const received = typeof item.received_at === "string" ? item.received_at : "";
+  const time = Date.parse(received);
+  if (!ISO_DATE.test(received) || !Number.isFinite(time)) return { ok: false, error: "date_invalide" };
+  return {
+    ok: true,
+    entry: {
+      source,
+      external_key: externalKey,
+      person_name: personName,
+      avatar_url: avatar.link,
+      subject,
+      permalink: permalink.link,
+      received_at: new Date(time).toISOString(),
+    },
+  };
+}
+
+function parseInbox(record: Record<string, unknown>): { ok: true; command: InboxCommand } | { ok: false; error: string } {
+  const type = String(record.type ?? "");
+  if (!INBOX_TYPES.has(type)) return { ok: false, error: "type_invalide" };
+  for (const key of Object.keys(record)) {
+    if (!INBOX_KEYS[type].has(key) || FORBIDDEN_KEY.test(key)) return { ok: false, error: "champ_interdit" };
+  }
+  if (type === "inbox_resolve") {
+    const externalKeys = parseKeys(record.external_keys, false);
+    return externalKeys ? { ok: true, command: { type, externalKeys } } : { ok: false, error: "cle_invalide" };
+  }
+  if (type === "inbox_sync") {
+    const source = typeof record.source === "string" ? record.source : "";
+    if (!INBOX_SOURCES.has(source)) return { ok: false, error: "source_invalide" };
+    const pendingKeys = parseKeys(record.pending_keys, true);
+    return pendingKeys
+      ? { ok: true, command: { type, source, pendingKeys } }
+      : { ok: false, error: "cle_invalide" };
+  }
+  const raw = record.items;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > INBOX_MAX_ITEMS) {
+    return { ok: false, error: "liste_invalide" };
+  }
+  const items: InboxEntry[] = [];
+  for (const value of raw) {
+    const parsed = parseInboxEntry(value);
+    if (!parsed.ok) return parsed;
+    if (items.some((item) => item.external_key === parsed.entry.external_key)) {
+      return { ok: false, error: "cle_dupliquee" };
+    }
+    items.push(parsed.entry);
+  }
+  return { ok: true, command: { type: "inbox_upsert", items } };
+}
+
+type Row = Record<string, unknown>;
+
+/*
+ * Upsert keeps Léo's choices: pinned and snooze are never written here.
+ * An answered item only reopens when a newer message arrives (later received_at);
+ * the same message sent again as « waiting » stays answered.
+ */
+async function applyInbox(
+  // The client is untyped (no generated schema); ReturnType<typeof createClient> would reject every row.
+  // deno-lint-ignore no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  worldId: string,
+  command: InboxCommand,
+  now: string,
+): Promise<{ ok: boolean; count: number }> {
+  const answered = { status: "answered", snooze_until: null, updated_at: now };
+  const failed = { ok: false, count: 0 };
+
+  if (command.type === "inbox_resolve") {
+    const { data, error } = await supabase
+      .from("inbox_items")
+      .update(answered)
+      .eq("world_id", worldId)
+      .in("external_key", command.externalKeys)
+      .neq("status", "answered")
+      .select("id");
+    return error ? failed : { ok: true, count: data?.length ?? 0 };
+  }
+
+  if (command.type === "inbox_sync") {
+    // Filtered here rather than in the query: keys may contain any allowed punctuation.
+    const { data: open, error } = await supabase
+      .from("inbox_items")
+      .select("id, external_key")
+      .eq("world_id", worldId)
+      .eq("source", command.source)
+      .in("status", ["pending", "snoozed"])
+      .limit(1000);
+    if (error) return failed;
+    const waiting = new Set(command.pendingKeys);
+    const ids = ((open ?? []) as Row[]).filter((row) => !waiting.has(String(row.external_key))).map((row) => row.id);
+    for (let i = 0; i < ids.length; i += 100) {
+      const { error: writeError } = await supabase.from("inbox_items").update(answered).in("id", ids.slice(i, i + 100));
+      if (writeError) return failed;
+    }
+    return { ok: true, count: ids.length };
+  }
+
+  const keys = command.items.map((item) => item.external_key);
+  const { data: existing, error: readError } = await supabase
+    .from("inbox_items")
+    .select("external_key, status, received_at, avatar_url, permalink")
+    .eq("world_id", worldId)
+    .in("external_key", keys);
+  if (readError) return failed;
+  const known = new Map(((existing ?? []) as Row[]).map((row) => [String(row.external_key), row]));
+  const reopen: string[] = [];
+  const rows = command.items.map((item) => {
+    const old = known.get(item.external_key);
+    let receivedAt = item.received_at;
+    if (old?.status === "answered") {
+      if (Date.parse(item.received_at) > Date.parse(String(old.received_at))) reopen.push(item.external_key);
+      else receivedAt = String(old.received_at);
+    }
+    return {
+      ...item,
+      world_id: worldId,
+      avatar_url: item.avatar_url ?? old?.avatar_url ?? null,
+      permalink: item.permalink ?? old?.permalink ?? null,
+      received_at: receivedAt,
+      updated_at: now,
+    };
+  });
+  const { error } = await supabase.from("inbox_items").upsert(rows, { onConflict: "world_id,external_key" });
+  if (error) return failed;
+  if (reopen.length > 0) {
+    const { error: reopenError } = await supabase
+      .from("inbox_items")
+      .update({ status: "pending", snooze_until: null })
+      .eq("world_id", worldId)
+      .in("external_key", reopen)
+      .eq("status", "answered");
+    if (reopenError) return failed;
+  }
+  return { ok: true, count: rows.length };
+}
+
 Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ error: "method" }, 405);
   const auth = request.headers.get("authorization") ?? "";
@@ -170,6 +390,18 @@ Deno.serve(async (request) => {
     if (error) return json({ error: "write_failed" }, 500);
     await supabase.from("agent_tokens").update({ last_used_at: observedAt }).eq("id", tokenRow.id);
     return json({ ok: true });
+  }
+
+  if (INBOX_TYPES.has(String(record.type))) {
+    if (!INBOX_WRITERS.has(String(agent.external_id)) && !INBOX_WRITERS.has(String(agent.id))) {
+      return json({ error: "agent_interdit" }, 403);
+    }
+    const parsed = parseInbox(record);
+    if (!parsed.ok) return json({ error: parsed.error }, 400);
+    const result = await applyInbox(supabase, tokenRow.world_id, parsed.command, observedAt);
+    if (!result.ok) return json({ error: "write_failed" }, 500);
+    await supabase.from("agent_tokens").update({ last_used_at: observedAt }).eq("id", tokenRow.id);
+    return json({ ok: true, count: result.count });
   }
 
   if (record.type === "validation") {

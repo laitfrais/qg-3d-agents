@@ -13,6 +13,8 @@ import { WALLS, type WallSeg } from "@/lib/building-plan";
 import { useQgStore } from "@/lib/store";
 
 export const CUT_HEIGHT = 1.05;
+/** Outer facades on the camera side: a curb, so nothing hides the rooms behind. */
+const LOWERED_HEIGHT = 0.35;
 /** Far-side facade in the overview: tall enough to carry screens and logos. */
 export const BACK_HEIGHT = 2.6;
 
@@ -32,8 +34,8 @@ export function useAerial(): boolean {
 
 function heightFor(segment: WallSeg, aerial: boolean, lowered: string): number {
   if (!aerial) return segment.height;
-  if (!segment.exterior || lowered.includes(segment.id)) return CUT_HEIGHT;
-  return BACK_HEIGHT;
+  if (!segment.exterior) return CUT_HEIGHT;
+  return lowered.includes(segment.id) ? LOWERED_HEIGHT : BACK_HEIGHT;
 }
 
 export function useWallHeights(): (segment: WallSeg) => number {

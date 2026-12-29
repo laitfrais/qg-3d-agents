@@ -30,6 +30,31 @@ const SENSITIVE_TEXT = [
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+const HECTOR_ID = "e8647bea-acaa-48eb-b05f-8ce95ced5caa";
+const INBOX_WRITERS = new Set([HECTOR_ID, "70db99e2-8381-45a5-8a2c-166aba0f54ec"]);
+const INBOX_TYPES = new Set(["inbox_upsert", "inbox_resolve", "inbox_sync"]);
+const INBOX_KEYS: Record<string, Set<string>> = {
+  inbox_upsert: new Set(["type", "items"]),
+  inbox_resolve: new Set(["type", "external_keys"]),
+  inbox_sync: new Set(["type", "source", "pending_keys"]),
+};
+const INBOX_ITEM_KEYS = new Set([
+  "source",
+  "external_key",
+  "person_name",
+  "avatar_url",
+  "subject",
+  "permalink",
+  "received_at",
+]);
+const INBOX_SOURCES = new Set(["slack", "discord", "whatsapp", "autre"]);
+const EXTERNAL_KEY = /^[A-Za-z0-9._:\/#@=+-]{1,200}$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/;
+const INBOX_MAX_ITEMS = 100;
+const INBOX_MAX_KEYS = 500;
+// Chat permalinks carry long numeric ids (Discord snowflakes) that look like card numbers.
+const CHAT_HOSTS = /(^|\.)(discord\.com|discordapp\.com|discordapp\.net|slack\.com|slack-edge\.com)$/;
+
 export type IngestReport = {
   agent: string;
   status: string;
@@ -136,7 +161,7 @@ export function validateIngestPayload(body: unknown): IngestValidation {
     return { ok: false, error: "payload_invalide" };
   }
   const record = body as Record<string, unknown>;
-  if (record.type === "validation" || record.type === "grok_reply") {
+  if (record.type === "validation" || record.type === "grok_reply" || INBOX_TYPES.has(String(record.type))) {
     return { ok: false, error: "type_dedie" };
   }
   for (const key of Object.keys(record)) {
@@ -174,6 +199,122 @@ export function validateIngestPayload(body: unknown): IngestValidation {
     ok: true,
     report: { agent, status, statusCode, summary, link: link.link, question, idempotencyKey: idem.key },
   };
+}
+
+export type InboxEntry = {
+  source: string;
+  external_key: string;
+  person_name: string;
+  avatar_url: string | null;
+  subject: string;
+  permalink: string | null;
+  received_at: string;
+};
+
+export type InboxCommand =
+  | { type: "inbox_upsert"; items: InboxEntry[] }
+  | { type: "inbox_resolve"; externalKeys: string[] }
+  | { type: "inbox_sync"; source: string; pendingKeys: string[] };
+
+function parseInboxUrl(value: unknown): { ok: true; link: string | null } | { ok: false; error: string } {
+  if (value == null || value === "") return { ok: true, link: null };
+  if (typeof value !== "string" || value.trim().length > 500) return { ok: false, error: "lien_invalide" };
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return { ok: false, error: "lien_invalide" };
+    if (parsed.username || parsed.password) return { ok: false, error: "lien_invalide" };
+    let checked = parsed.toString();
+    if (CHAT_HOSTS.test(parsed.hostname)) checked = checked.replace(/\/\d{15,22}(?=[\/?#.]|$)/g, "/id");
+    if (sensitive(checked)) return { ok: false, error: "donnee_sensible" };
+    return { ok: true, link: parsed.toString() };
+  } catch {
+    return { ok: false, error: "lien_invalide" };
+  }
+}
+
+function parseKeys(value: unknown, allowEmpty: boolean): string[] | null {
+  if (!Array.isArray(value) || value.length > INBOX_MAX_KEYS || (!allowEmpty && value.length === 0)) return null;
+  if (!value.every((key) => typeof key === "string" && EXTERNAL_KEY.test(key))) return null;
+  return [...new Set(value as string[])];
+}
+
+function parseInboxEntry(value: unknown): { ok: true; entry: InboxEntry } | { ok: false; error: string } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "element_invalide" };
+  const item = value as Record<string, unknown>;
+  for (const key of Object.keys(item)) {
+    if (!INBOX_ITEM_KEYS.has(key) || FORBIDDEN_KEY.test(key)) return { ok: false, error: "champ_interdit" };
+  }
+  const source = typeof item.source === "string" ? item.source : "";
+  if (!INBOX_SOURCES.has(source)) return { ok: false, error: "source_invalide" };
+  const externalKey = typeof item.external_key === "string" ? item.external_key : "";
+  if (!EXTERNAL_KEY.test(externalKey)) return { ok: false, error: "cle_invalide" };
+  const personName = typeof item.person_name === "string" ? item.person_name.trim() : "";
+  if (!personName || [...personName].length > 80) return { ok: false, error: "nom_invalide" };
+  const subject = typeof item.subject === "string" ? item.subject.replace(/\s+/g, " ").trim() : "";
+  if (!subject || [...subject].length > 80) return { ok: false, error: "sujet_invalide" };
+  if (sensitive(personName) || sensitive(subject)) return { ok: false, error: "donnee_sensible" };
+  const avatar = parseInboxUrl(item.avatar_url);
+  if (!avatar.ok) return avatar;
+  const permalink = parseInboxUrl(item.permalink);
+  if (!permalink.ok) return permalink;
+  const received = typeof item.received_at === "string" ? item.received_at : "";
+  const time = Date.parse(received);
+  if (!ISO_DATE.test(received) || !Number.isFinite(time)) return { ok: false, error: "date_invalide" };
+  return {
+    ok: true,
+    entry: {
+      source,
+      external_key: externalKey,
+      person_name: personName,
+      avatar_url: avatar.link,
+      subject,
+      permalink: permalink.link,
+      received_at: new Date(time).toISOString(),
+    },
+  };
+}
+
+function parseInbox(record: Record<string, unknown>): { ok: true; command: InboxCommand } | { ok: false; error: string } {
+  const type = String(record.type ?? "");
+  if (!INBOX_TYPES.has(type)) return { ok: false, error: "type_invalide" };
+  for (const key of Object.keys(record)) {
+    if (!INBOX_KEYS[type].has(key) || FORBIDDEN_KEY.test(key)) return { ok: false, error: "champ_interdit" };
+  }
+  if (type === "inbox_resolve") {
+    const externalKeys = parseKeys(record.external_keys, false);
+    return externalKeys ? { ok: true, command: { type, externalKeys } } : { ok: false, error: "cle_invalide" };
+  }
+  if (type === "inbox_sync") {
+    const source = typeof record.source === "string" ? record.source : "";
+    if (!INBOX_SOURCES.has(source)) return { ok: false, error: "source_invalide" };
+    const pendingKeys = parseKeys(record.pending_keys, true);
+    return pendingKeys
+      ? { ok: true, command: { type, source, pendingKeys } }
+      : { ok: false, error: "cle_invalide" };
+  }
+  const raw = record.items;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > INBOX_MAX_ITEMS) {
+    return { ok: false, error: "liste_invalide" };
+  }
+  const items: InboxEntry[] = [];
+  for (const value of raw) {
+    const parsed = parseInboxEntry(value);
+    if (!parsed.ok) return parsed;
+    if (items.some((item) => item.external_key === parsed.entry.external_key)) {
+      return { ok: false, error: "cle_dupliquee" };
+    }
+    items.push(parsed.entry);
+  }
+  return { ok: true, command: { type: "inbox_upsert", items } };
+}
+
+export function validateInboxPayload(body: unknown): { ok: true; command: InboxCommand } | { ok: false; error: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, error: "payload_invalide" };
+  return parseInbox(body as Record<string, unknown>);
+}
+
+export function canWriteInbox(agentKey: string): boolean {
+  return INBOX_WRITERS.has(agentKey);
 }
 
 export function safeAvatarUrl(value: unknown): string | null {

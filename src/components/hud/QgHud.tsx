@@ -8,6 +8,7 @@ import { ZONE_LABELS } from "@/lib/building-plan";
 import type { CameraMode } from "@/lib/store";
 import { getContact, getMeeting } from "@/lib/office-sim";
 import { AgentAvatar } from "./AgentAvatar";
+import { InboxBoard, useInboxCards } from "./InboxBoard";
 import { agentDisplayName, isStale } from "@/lib/display";
 import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus } from "@/lib/status";
 import { useQgStore } from "@/lib/store";
@@ -71,6 +72,12 @@ export function QgHud() {
   const [fps, setFps] = useState(0);
   const [teamOpen, setTeamOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const inboxOpen = useQgStore((state) => state.inboxOpen);
+  const setInboxOpen = useQgStore((state) => state.setInboxOpen);
+  const inbox = useInboxCards();
+  // Always in front of Léo at the desk; side panels on the right take its place.
+  const atDesk = cameraMode === "desk";
+  const boardShown = (atDesk || inboxOpen) && !selected && !teamOpen && !activityOpen && !(demoOpen && demoMode);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -197,16 +204,29 @@ export function QgHud() {
               <span className={`h-2 w-2 rounded-full ${demoMode || loadError ? "bg-[#d97706]" : "bg-[#16a34a]"}`} />
               <span className="text-[11px]">{demoMode ? "Démo" : loadError ? "Hors ligne" : "En direct"}</span>
             </div>
+            <button
+              className={`rounded-full border px-3 py-1.5 text-xs shadow-sm backdrop-blur-md ${inbox.cards.length > 0 ? "border-[#b45309] bg-[#fde68a] font-semibold text-[#5c2d0c]" : "border-white/40 bg-[#f6f1e7]/88 text-[#2a2118]"}`}
+              onClick={() => {
+                selectAgent(null);
+                setTeamOpen(false);
+                setActivityOpen(false);
+                setDemoOpen(false);
+                if (!atDesk) setInboxOpen(!boardShown);
+              }}
+            >
+              Attendent ta réponse · {inbox.cards.length}
+            </button>
             <button className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => openDesk("reply")}>
               À décider · {waiting.length}
             </button>
             <button className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => openDesk("validations")}>
               Dossiers · {pendingFiles}
             </button>
-            <span className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md">
+            {/* The two read-only pills give way first, so the bar stays on one row. */}
+            <span className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md max-[1499px]:hidden">
               En cours · {counts.working}
             </span>
-            <span className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md">
+            <span className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md max-[1499px]:hidden">
               {agents.length - counts.absent}/{agents.length} agents
             </span>
             <button className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => openDesk("grok")}>
@@ -269,7 +289,7 @@ export function QgHud() {
         ) : null}
 
         {waiting.length > 0 ? (
-          <div className="pointer-events-auto absolute left-3 top-16 w-64 rounded-2xl border border-white/30 bg-[#f6f1e7]/88 p-2 text-[#2a2118] shadow-sm backdrop-blur-md">
+          <div data-label-avoid className="pointer-events-auto absolute left-3 top-16 w-64 rounded-2xl border border-white/30 bg-[#f6f1e7]/88 p-2 text-[#2a2118] shadow-sm backdrop-blur-md">
             {waiting.map((agent) => (
               <button key={agent.id} className="block w-full rounded-xl px-2 py-1.5 text-left text-xs hover:bg-black/5" onClick={() => selectAgent(agent.id)}>
                 <div className="flex items-center gap-2 font-medium">
@@ -335,9 +355,11 @@ export function QgHud() {
           </div>
         ) : null}
 
+        {boardShown ? <InboxBoard onClose={atDesk ? undefined : () => setInboxOpen(false)} /> : null}
+
         {demoOpen && demoMode ? <DemoPanel /> : null}
 
-        <div className="pointer-events-auto absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/40 bg-[#f6f1e7]/92 p-1 text-[#2a2118] shadow-sm backdrop-blur-md">
+        <div data-label-avoid className="pointer-events-auto absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/40 bg-[#f6f1e7]/92 p-1 text-[#2a2118] shadow-sm backdrop-blur-md">
           {PRESETS.map((preset) => (
             <button
               key={preset.id}

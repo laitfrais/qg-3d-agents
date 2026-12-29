@@ -70,20 +70,23 @@ export const WALLS: WallSeg[] = [
   wall("outer-e", 12.8, -12.6, 12.8, 10.8, true),
   wall("outer-s", -12.8, 10.8, 12.8, 10.8, true),
 
+  // North side of the north corridor: Vilaoui, Détente, Bedrock, one door each.
   wall("vilaoui-e", -5.2, -12.6, -5.2, -6.8),
   wall("vilaoui-s-a", -12.8, -6.8, -9.7, -6.8),
   wall("vilaoui-s-b", -8.1, -6.8, -5.2, -6.8),
-
+  wall("detente-s-a", -5.2, -6.8, -0.9, -6.8),
+  wall("detente-s-b", 0.9, -6.8, 5.2, -6.8),
   wall("bedrock-w", 5.2, -12.6, 5.2, -6.8),
   wall("bedrock-s-a", 5.2, -6.8, 8.1, -6.8),
   wall("bedrock-s-b", 9.7, -6.8, 12.8, -6.8),
 
-  wall("dir-n-a", -12.8, -5.4, -9.7, -5.4),
-  wall("dir-n-b", -8.1, -5.4, -5.2, -5.4),
+  // Middle block. The side corridors (|x| > 10.8) link the north and central corridors.
+  wall("dir-n", -10.8, -5.4, -5.2, -5.4),
+  wall("dir-w", -10.8, -5.4, -10.8, 2.8),
   wall("dir-e-a", -5.2, -5.4, -5.2, -0.7),
   wall("dir-e-b", -5.2, 0.9, -5.2, 2.8),
-  wall("dir-s-a", -12.8, 2.8, -9.7, 2.8),
-  wall("dir-s-b", -8.1, 2.8, -5.2, 2.8),
+  wall("dir-s-a", -10.8, 2.8, -8.8, 2.8),
+  wall("dir-s-b", -7.2, 2.8, -5.2, 2.8),
 
   wall("leo-n", -5.2, -5.4, 5.2, -5.4),
   wall("leo-s-a", -5.2, 2.8, -2.2, 2.8),
@@ -91,15 +94,36 @@ export const WALLS: WallSeg[] = [
   wall("leo-e-a", 5.2, -5.4, 5.2, -0.7),
   wall("leo-e-b", 5.2, 0.9, 5.2, 2.8),
 
-  wall("java-n-a", 5.2, -5.4, 8.1, -5.4),
-  wall("java-n-b", 9.7, -5.4, 12.8, -5.4),
-  wall("java-s-a", 5.2, 2.8, 8.1, 2.8),
-  wall("java-s-b", 9.7, 2.8, 12.8, 2.8),
+  wall("java-n", 5.2, -5.4, 10.8, -5.4),
+  wall("java-e", 10.8, -5.4, 10.8, 2.8),
+  wall("java-s-a", 5.2, 2.8, 7.2, 2.8),
+  wall("java-s-b", 8.8, 2.8, 10.8, 2.8),
 
+  // South side of the central corridor: Cafétéria, Recube, Vie de Léo, one door each.
+  wall("pause-n-a", -12.8, 4.8, -11.8, 4.8),
+  wall("pause-n-b", -10.2, 4.8, -9.2, 4.8),
   wall("recube-n-a", -9.2, 4.8, -1.1, 4.8),
   wall("recube-n-b", 1.1, 4.8, 9.2, 4.8),
   wall("recube-w", -9.2, 4.8, -9.2, 10.8),
   wall("recube-e", 9.2, 4.8, 9.2, 10.8),
+  wall("perso-n-a", 9.2, 4.8, 10.4, 4.8),
+  wall("perso-n-b", 12.0, 4.8, 12.8, 4.8),
+];
+
+/** Every doorway: the gap left in `wall` and its neighbour. `alongZ` for side walls. */
+export const DOORWAYS: Array<{ id: string; wall: string; x: number; z: number; width: number; rooms: [string, string]; alongZ?: boolean }> = [
+  { id: "vilaoui", wall: "vilaoui-s-b", x: -8.9, z: -6.8, width: 1.6, rooms: ["vilaoui", "corridor"] },
+  { id: "detente", wall: "detente-s-a", x: 0, z: -6.8, width: 1.8, rooms: ["detente", "corridor"] },
+  { id: "bedrock", wall: "bedrock-s-a", x: 8.9, z: -6.8, width: 1.6, rooms: ["bedrock", "corridor"] },
+  { id: "direction", wall: "dir-s-b", x: -8, z: 2.8, width: 1.6, rooms: ["direction", "corridor"] },
+  { id: "leo", wall: "leo-s-a", x: 0, z: 2.8, width: 4.4, rooms: ["leo", "corridor"] },
+  { id: "palajava", wall: "java-s-a", x: 8, z: 2.8, width: 1.6, rooms: ["palajava", "corridor"] },
+  { id: "pause", wall: "pause-n-a", x: -11, z: 4.8, width: 1.6, rooms: ["pause", "corridor"] },
+  { id: "recube", wall: "recube-n-a", x: 0, z: 4.8, width: 2.2, rooms: ["recube", "corridor"] },
+  { id: "perso", wall: "perso-n-a", x: 11.2, z: 4.8, width: 1.6, rooms: ["perso", "corridor"] },
+  // Inner doors: Léo's office opens on both neighbouring rooms.
+  { id: "leo-direction", wall: "dir-e-a", x: -5.2, z: 0.1, width: 1.6, rooms: ["leo", "direction"], alongZ: true },
+  { id: "leo-palajava", wall: "leo-e-a", x: 5.2, z: 0.1, width: 1.6, rooms: ["leo", "palajava"], alongZ: true },
 ];
 
 export const WALK_RECTS: WalkRect[] = [
@@ -137,11 +161,14 @@ export function pointWalkableBase(x: number, z: number): boolean {
 export const ZONE_BOUNDS: Record<string, WalkRect> = {
   leo: { id: "leo", minX: -5.0, maxX: 5.0, minZ: -5.2, maxZ: 2.6 },
   waiting: { id: "waiting", minX: -3.0, maxX: 3.0, minZ: 1.3, maxZ: 2.5 },
-  direction: { id: "direction", minX: -12.4, maxX: -5.4, minZ: -5.2, maxZ: 2.6 },
+  direction: { id: "direction", minX: -10.65, maxX: -5.35, minZ: -5.2, maxZ: 2.6 },
   vilaoui: { id: "vilaoui", minX: -12.4, maxX: -5.4, minZ: -12.2, maxZ: -7.0 },
   bedrock: { id: "bedrock", minX: 5.4, maxX: 12.4, minZ: -12.2, maxZ: -7.0 },
-  palajava: { id: "palajava", minX: 5.4, maxX: 12.4, minZ: -5.2, maxZ: 2.6 },
+  palajava: { id: "palajava", minX: 5.35, maxX: 10.65, minZ: -5.2, maxZ: 2.6 },
   recube: { id: "recube", minX: -9.0, maxX: 9.0, minZ: 5.0, maxZ: 10.4 },
+  detente: { id: "detente", minX: -5.0, maxX: 5.0, minZ: -12.4, maxZ: -7.0 },
+  pause: { id: "pause", minX: -12.6, maxX: -9.4, minZ: 5.0, maxZ: 10.6 },
+  perso: { id: "perso", minX: 9.4, maxX: 12.6, minZ: 5.0, maxZ: 10.6 },
   corridor: { id: "corridor", minX: -12.4, maxX: 12.4, minZ: -6.6, maxZ: 4.6 },
 };
 
@@ -152,6 +179,9 @@ export const ZONE_LABELS: Record<string, string> = {
   palajava: "Salle PalaJava",
   recube: "Salle Recube",
   vilaoui: "Salle Vilaoui",
+  perso: "Vie de Léo",
+  detente: "Salle Détente",
+  pause: "Cafétéria",
   corridor: "Couloir",
 };
 
@@ -159,11 +189,14 @@ export const ZONE_FOCUS: Record<string, { x: number; z: number }> = {
   overview: { x: 0, z: 0 },
   leo: { x: 0, z: -0.4 },
   waiting: { x: 0, z: 7.6 },
-  direction: { x: -8.8, z: -1.2 },
+  direction: { x: -8, z: -1.2 },
   vilaoui: { x: -8.8, z: -9.6 },
   bedrock: { x: 8.8, z: -9.6 },
-  palajava: { x: 8.8, z: -1.2 },
+  palajava: { x: 8, z: -1.2 },
   recube: { x: 0, z: 7.6 },
+  perso: { x: 11.0, z: 7.8 },
+  detente: { x: 0, z: -9.6 },
+  pause: { x: -11, z: 7.8 },
   corridor: { x: 0, z: 3.6 },
 };
 
@@ -175,6 +208,7 @@ export const ROOM_KEYS: Record<string, string> = {
   "4": "palajava",
   "5": "recube",
   "6": "vilaoui",
+  "7": "perso",
 };
 
 export const ROOM_STYLE: Record<string, { floor: string; wall: string; accent: string; light: string }> = {
@@ -185,5 +219,8 @@ export const ROOM_STYLE: Record<string, { floor: string; wall: string; accent: s
   "bedrock-ng": { floor: "#16142e", wall: "#24214a", accent: "#6864ff", light: "#d9d7ff" },
   palajava: { floor: "#2a160c", wall: "#3f2414", accent: "#ff5c00", light: "#ffd7bf" },
   recube: { floor: "#2e1065", wall: "#4c1d95", accent: "#7c3aed", light: "#ddd6fe" },
+  perso: { floor: "#8a5a38", wall: "#e8b98a", accent: "#e07a5f", light: "#ffc98a" },
+  detente: { floor: "#24433f", wall: "#cfe0d8", accent: "#6aa397", light: "#d8f0e6" },
+  pause: { floor: "#6d6457", wall: "#e9dcc4", accent: "#c98b5a", light: "#ffe0b8" },
   corridor: { floor: "#3a342c", wall: "#e7e1d6", accent: "#a8a29e", light: "#f5f5f4" },
 };

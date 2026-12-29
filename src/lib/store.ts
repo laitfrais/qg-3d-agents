@@ -1,6 +1,8 @@
 "use client";
 
 import { create } from "zustand";
+import { applyInboxAction, type InboxAction, type InboxItem, type SnoozeOption } from "./inbox";
+import { SEED_INBOX } from "./seed-inbox";
 import { SEED_LEO_MESSAGES, SEED_VALIDATIONS } from "./seed-office";
 import { SEED_WORLD } from "./seed-world";
 import { isInternalSignal, parseSignal, signalIsFresh } from "./signals";
@@ -45,6 +47,12 @@ type QgState = {
   events: ActivityEvent[];
   validations: ValidationItem[];
   leoMessages: LeoMessage[];
+  inbox: InboxItem[];
+  /** The board is always on the desk; elsewhere the HUD pill opens it. */
+  inboxOpen: boolean;
+  setInboxOpen: (open: boolean) => void;
+  actOnInbox: (ids: string[], action: InboxAction, snooze?: SnoozeOption) => Promise<boolean>;
+  refreshInbox: () => Promise<boolean>;
   deskPanel: DeskPanel;
   screens: ScreenRecord[];
   liveData: WorldSeed["liveData"];
@@ -83,6 +91,7 @@ type QgState = {
     events: ActivityEvent[];
     validations: ValidationItem[];
     leoMessages: LeoMessage[];
+    inbox: InboxItem[];
     liveData: WorldSeed["liveData"];
   }) => void;
   setLoadError: (error: string | null) => void;
@@ -159,6 +168,42 @@ export const useQgStore = create<QgState>((set, get) => ({
   events: [],
   validations: SEED_VALIDATIONS,
   leoMessages: SEED_LEO_MESSAGES,
+  inbox: SEED_INBOX,
+  inboxOpen: false,
+  setInboxOpen: (open) => set({ inboxOpen: open }),
+
+  actOnInbox: async (ids, action, snooze) => {
+    const before = get().inbox;
+    set({ inbox: before.map((item) => (ids.includes(item.id) ? applyInboxAction(item, action, snooze) : item)) });
+    if (get().demoMode) return true;
+    try {
+      const responses = await Promise.all(
+        ids.map((id) =>
+          fetch("/api/leo/inbox", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ id, action, snooze }),
+          }),
+        ),
+      );
+      if (responses.every((response) => response.ok)) return true;
+    } catch {
+      // Handled below, like a refused write.
+    }
+    // Never hide a person the server did not record: restore those rows.
+    set({ inbox: get().inbox.map((item) => (ids.includes(item.id) ? (before.find((old) => old.id === item.id) ?? item) : item)) });
+    return false;
+  },
+
+  refreshInbox: async () => {
+    try {
+      const response = await fetch("/api/leo/inbox-refresh", { method: "POST" });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  },
+
   deskPanel: null,
   screens: SEED_WORLD.screens,
   liveData: SEED_WORLD.liveData,
@@ -240,6 +285,8 @@ export const useQgStore = create<QgState>((set, get) => ({
       events: world.events,
       validations: world.validations,
       leoMessages: world.demo ? get().leoMessages : world.leoMessages,
+      // Demo actions live in this tab only: a reload must not undo them.
+      inbox: world.demo ? get().inbox : (world.inbox ?? []),
       liveData: world.demo ? world.liveData : world.liveData,
       metricHistory: world.demo ? SEED_WORLD.metricHistory : {},
       unread,
@@ -272,6 +319,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       events: [],
       validations: [],
       leoMessages: [],
+      inbox: [],
       liveData: {},
       metricHistory: {},
     });

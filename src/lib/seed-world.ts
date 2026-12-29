@@ -132,6 +132,16 @@ const AGENT_SEEDS: AgentSeed[] = [
     status: "done",
     summary: "A clos le point Paladium Java.",
   },
+  {
+    externalId: "61c2659b-3761-40bf-b391-7b3a508a0464",
+    name: "Margot",
+    roleLabel: "Vie perso : budget, dépenses, billets de train, colocation, amis",
+    shortRole: "Vie perso",
+    zoneId: "perso",
+    deskSlot: "perso-01",
+    status: "working",
+    summary: "Fait le point sur le budget du mois.",
+  },
 ];
 
 const AVATAR_FILE: Record<string, string> = {
@@ -146,6 +156,7 @@ const AVATAR_FILE: Record<string, string> = {
   Julien: "julien",
   Mathilde: "mathilde",
   Thomas: "thomas",
+  Margot: "margot",
 };
 
 export function avatarUrlFor(name: string): string | null {

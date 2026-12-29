@@ -95,6 +95,7 @@ export function VoiceHud() {
         </div>
       ) : null}
       <button
+        data-label-avoid
         className={`pointer-events-auto flex items-center gap-2 rounded-full border border-white/40 px-3 py-1.5 text-xs shadow-sm backdrop-blur-md ${
           listening ? "bg-[#dc2626] text-white" : "bg-[#f6f1e7]/92 text-[#2a2118]"
         }`}

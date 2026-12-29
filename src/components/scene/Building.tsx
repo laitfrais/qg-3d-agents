@@ -2,8 +2,9 @@
 
 import { Billboard, Text } from "@react-three/drei";
 import { useMemo, useRef, type RefObject } from "react";
-import { ROOM_STYLE, WALLS, type WallSeg } from "@/lib/building-plan";
+import { DOORWAYS, ROOM_STYLE, WALLS, type WallSeg } from "@/lib/building-plan";
 import { LEO_LOOK } from "@/lib/avatar-looks";
+import { FURNITURE } from "@/lib/furniture-plan";
 import { MAILBOXES } from "@/lib/office-plan";
 import { getMailboxFlags } from "@/lib/office-sim";
 import { useQgStore } from "@/lib/store";
@@ -13,6 +14,8 @@ import { CharacterModel } from "./CharacterModel";
 import { LEO_MODEL } from "@/lib/character-models";
 import { BrandMark, DoorPlate, plateWidth } from "./BrandMark";
 import { LeoDesk } from "./LeoDesk";
+import { LifeRoom } from "./LifeRoom";
+import { isGlassWall } from "./label-sight";
 import { CUT_HEIGHT, FacadeTracker, useAerial, useWallHeights, WallMounted } from "./wall-view";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -20,14 +23,17 @@ import * as THREE from "three";
 const FLOORS: Array<{ id: string; x: number; z: number; w: number; d: number; style: string }> = [
   { id: "corridor-n", x: 0, z: -6.1, w: 25.2, d: 1.4, style: "corridor" },
   { id: "corridor-s", x: 0, z: 3.8, w: 25.2, d: 2.0, style: "corridor" },
-  { id: "corridor-w", x: -11.0, z: 7.8, w: 3.4, d: 5.8, style: "corridor" },
-  { id: "corridor-e", x: 11.0, z: 7.8, w: 3.4, d: 5.8, style: "corridor" },
+  { id: "pause", x: -11.0, z: 7.8, w: 3.4, d: 5.8, style: "pause" },
+  { id: "detente", x: 0, z: -9.7, w: 10.2, d: 5.6, style: "detente" },
+  { id: "side-w", x: -11.8, z: -1.3, w: 1.7, d: 8.2, style: "corridor" },
+  { id: "side-e", x: 11.8, z: -1.3, w: 1.7, d: 8.2, style: "corridor" },
+  { id: "perso", x: 11.0, z: 7.8, w: 3.6, d: 6.0, style: "perso" },
   { id: "vilaoui", x: -9.0, z: -9.7, w: 7.4, d: 5.6, style: "vilaoui" },
   { id: "bedrock-pala", x: 7.1, z: -9.7, w: 3.6, d: 5.6, style: "palajava" },
   { id: "bedrock-ng", x: 10.85, z: -9.7, w: 3.7, d: 5.6, style: "bedrock-ng" },
-  { id: "direction", x: -9.0, z: -1.3, w: 7.4, d: 8.0, style: "direction" },
+  { id: "direction", x: -8, z: -1.3, w: 5.6, d: 8.0, style: "direction" },
   { id: "leo", x: 0, z: -1.3, w: 10.2, d: 8.0, style: "leo" },
-  { id: "palajava", x: 9.0, z: -1.3, w: 7.4, d: 8.0, style: "palajava" },
+  { id: "palajava", x: 8, z: -1.3, w: 5.6, d: 8.0, style: "palajava" },
   { id: "recube", x: 0, z: 7.8, w: 18.2, d: 5.8, style: "recube" },
 ];
 
@@ -39,16 +45,22 @@ const FLOOR_COLOR: Record<string, string> = {
   direction: ROOM_STYLE.direction.floor,
   leo: ROOM_STYLE.leo.floor,
   recube: ROOM_STYLE.recube.floor,
+  perso: ROOM_STYLE.perso.floor,
+  detente: ROOM_STYLE.detente.floor,
+  pause: ROOM_STYLE.pause.floor,
 };
 
 const LIGHTS: Array<{ x: number; z: number; color: string }> = [
   { x: 0, z: -1.3, color: ROOM_STYLE.leo.light },
-  { x: -9.0, z: -1.3, color: ROOM_STYLE.direction.light },
+  { x: -8, z: -1.3, color: ROOM_STYLE.direction.light },
+  { x: 0, z: -9.7, color: ROOM_STYLE.detente.light },
+  { x: -11.0, z: 7.8, color: ROOM_STYLE.pause.light },
   { x: -9.0, z: -9.7, color: ROOM_STYLE.vilaoui.light },
   { x: 7.1, z: -9.7, color: ROOM_STYLE.palajava.light },
   { x: 10.85, z: -9.7, color: "#d9d7ff" },
-  { x: 9.0, z: -1.3, color: ROOM_STYLE.palajava.light },
+  { x: 8, z: -1.3, color: ROOM_STYLE.palajava.light },
   { x: 0, z: 7.8, color: ROOM_STYLE.recube.light },
+  { x: 11.0, z: 7.8, color: ROOM_STYLE.perso.light },
   { x: 0, z: 3.8, color: ROOM_STYLE.corridor.light },
 ];
 
@@ -59,12 +71,11 @@ function wallStyle(id: string): string {
   if (id === "bedrock-s-b" || id.startsWith("bedrock-ng")) return ROOM_STYLE["bedrock-ng"].wall;
   if (id.startsWith("bedrock")) return ROOM_STYLE.bedrock.wall;
   if (id.startsWith("recube")) return ROOM_STYLE.recube.wall;
+  if (id.startsWith("perso")) return ROOM_STYLE.perso.wall;
+  if (id.startsWith("detente")) return ROOM_STYLE.detente.wall;
+  if (id.startsWith("pause")) return ROOM_STYLE.pause.wall;
   if (id.startsWith("dir")) return ROOM_STYLE.direction.wall;
   return "#cdc5b6";
-}
-
-function glassWall(id: string): boolean {
-  return id.startsWith("leo-s") || id.startsWith("leo-e") || id.startsWith("dir-e") || id.startsWith("java-s");
 }
 
 /** True when a wall end butts against another wall, so it can be closed flush. */
@@ -102,7 +113,7 @@ export function Building() {
   const showCeiling = cameraMode === "fpv" || cameraMode === "desk";
   const aerial = useAerial();
   const heightOf = useWallHeights();
-  const solid = SPANS.filter((span) => !glassWall(span.segment.id));
+  const solid = SPANS.filter((span) => !isGlassWall(span.segment.id));
   const walls: BoxInstance[] = solid.map((span) => {
     const height = heightOf(span.segment) + span.lift;
     return {
@@ -163,8 +174,11 @@ export function Building() {
       {aerial ? <InstancedBoxes items={caps} color="#b9ad99" receiveShadow /> : null}
       <GlassPartitions />
       <Doorways />
+      <CorridorSign x={-11.75} text="Vilaoui · Détente · Bedrock  →" />
+      <CorridorSign x={11.75} text="←  Vilaoui · Détente · Bedrock" />
       <Furniture />
       <LeoDesk />
+      <LifeRoom />
       <CeilingLights />
       <StickyNotes />
 
@@ -186,9 +200,9 @@ export function Building() {
         <meshStandardMaterial color="#f8fafc" />
       </mesh>
 
-      <BrandMark url="/brand/paladium/logo-icon.png" label="Salle PalaJava" position={[11.25, 1.75, -5.22]} width={1.15} color="#ffd7bf" />
-      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[12.55, 1.7, -1.3]} rotationY={-Math.PI / 2} color="#ffd7bf" />
-      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[11.25, 1.55, 2.62]} rotationY={Math.PI} width={0.62} color="#ffd7bf" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Salle PalaJava" position={[8, 1.75, -5.22]} width={1.15} color="#ffd7bf" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[10.56, 1.7, -1.3]} rotationY={-Math.PI / 2} color="#ffd7bf" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[6.2, 1.55, 2.62]} rotationY={Math.PI} width={0.62} color="#ffd7bf" />
 
       <BrandMark url="/brand/recube/logo-horizontal.png" label="Salle Recube" position={[-8.95, 1.7, 7.8]} rotationY={Math.PI / 2} width={2.1} height={0.52} />
       <BrandMark url="/brand/recube/logo-icon.png" label="Salle Recube" position={[4.2, 1.75, 10.55]} rotationY={Math.PI} width={1.2} color="#ddd6fe" />
@@ -260,7 +274,7 @@ function GlassPartitions() {
   const heightOf = useWallHeights();
   return (
     <group>
-      {SPANS.filter((span) => glassWall(span.segment.id)).map((span) => {
+      {SPANS.filter((span) => isGlassWall(span.segment.id)).map((span) => {
         const height = heightOf(span.segment);
         return (
           <group key={span.segment.id} position={[span.x, 0, span.z]} rotation={[0, span.rotY, 0]}>
@@ -288,20 +302,20 @@ function GlassPartitions() {
   );
 }
 
-type Door = { wall: string; x: number; z: number; width: number; label?: string; color?: string };
+type DoorSign = { label: string; color: string; signX?: number };
 
-const DOORS: Door[] = [
-  { wall: "vilaoui-s-b", x: -8.9, z: -6.8, width: 1.6, label: "Salle Vilaoui", color: "#a5b4fc" },
-  { wall: "bedrock-s-a", x: 8.9, z: -6.8, width: 1.6, label: "Salle Bedrock", color: "#ff8a4c" },
-  { wall: "dir-n-a", x: -8.9, z: -5.4, width: 1.6 },
-  { wall: "java-n-a", x: 8.9, z: -5.4, width: 1.6 },
-  { wall: "dir-s-b", x: -8.9, z: 2.8, width: 1.6, label: "Antichambre Direction", color: "#cbd5e1" },
-  { wall: "java-s-a", x: 8.9, z: 2.8, width: 1.6, label: "Salle PalaJava", color: "#ff8a4c" },
-  { wall: "leo-s-a", x: 0, z: 2.8, width: 4.4, label: "Bureau de Léo", color: "#f8e7b0" },
-  { wall: "recube-n-a", x: 0, z: 4.8, width: 2.2, label: "Salle Recube", color: "#c4b5fd" },
-  { wall: "dir-e-a", x: -5.2, z: 0.1, width: 1.6 },
-  { wall: "leo-e-a", x: 5.2, z: 0.1, width: 1.6 },
-];
+const DOOR_SIGNS: Record<string, DoorSign> = {
+  vilaoui: { label: "Salle Vilaoui", color: "#a5b4fc" },
+  detente: { label: "Salle Détente", color: "#a7d8c8" },
+  bedrock: { label: "Salle Bedrock", color: "#ff8a4c" },
+  direction: { label: "Antichambre Direction", color: "#cbd5e1" },
+  leo: { label: "Bureau de Léo", color: "#f8e7b0" },
+  palajava: { label: "Salle PalaJava", color: "#ff8a4c" },
+  pause: { label: "Cafétéria", color: "#ffd9a8" },
+  recube: { label: "Salle Recube", color: "#c4b5fd" },
+  // Cutaway sign position, when there is no room beside the jamb.
+  perso: { label: "Vie de Léo", color: "#ffd9a8", signX: 11.0 },
+};
 
 const LINTEL_Y = 2.35;
 
@@ -315,15 +329,16 @@ function Doorways() {
   const atDesk = useQgStore((state) => state.cameraMode === "desk");
   return (
     <group>
-      {DOORS.map((door) => {
-        const alongX = !door.wall.endsWith("-e-a");
+      {DOORWAYS.map((doorway) => {
+        const door: (typeof doorway) & Partial<DoorSign> = { ...doorway, ...DOOR_SIGNS[doorway.id] };
+        const alongX = !door.alongZ;
         const lintel = WALLS.find((segment) => segment.id === door.wall);
         if (!lintel) return null;
         if (aerial) {
           if (!door.label) return null;
           // Beside the jamb, on whichever side the first wall segment sits.
           const side = door.wall.endsWith("-b") ? 1 : -1;
-          const x = door.x + side * (door.width / 2 + plateWidth(door.label) / 2 + 0.1);
+          const x = door.signX ?? door.x + side * (door.width / 2 + plateWidth(door.label) / 2 + 0.1);
           return (
             <Billboard key={door.wall} position={[x, CUT_HEIGHT + 0.25, door.z]}>
               <DoorPlate label={door.label} position={[0, 0, 0]} color={door.color ?? "#f8fafc"} />
@@ -331,7 +346,7 @@ function Doorways() {
           );
         }
         const height = lintel.height - LINTEL_Y;
-        const glass = glassWall(door.wall);
+        const glass = isGlassWall(door.wall);
         return (
           <group key={door.wall} position={[door.x, 0, door.z]} rotation={[0, alongX ? 0 : Math.PI / 2, 0]}>
             <mesh position={[0, LINTEL_Y + height / 2, 0]}>
@@ -357,6 +372,21 @@ function Doorways() {
   );
 }
 
+/** On the far wall of a side corridor: where the turn at its end leads. */
+function CorridorSign({ x, text }: { x: number; text: string }) {
+  return (
+    <WallMounted position={[x, 1.7, -6.63]} halfWidth={0.8} top={0.18}>
+      <mesh>
+        <planeGeometry args={[1.6, 0.36]} />
+        <meshStandardMaterial color="#2a2118" />
+      </mesh>
+      <Text position={[0, 0, 0.01]} fontSize={0.095} color="#f6efe2" anchorX="center" anchorY="middle">
+        {text}
+      </Text>
+    </WallMounted>
+  );
+}
+
 function CeilingLights() {
   // Without a ceiling the fixtures would hang in mid-air: keep only their light.
   const aerial = useAerial();
@@ -366,8 +396,11 @@ function CeilingLights() {
     [-3.2, -1.4],
     [3.2, -1.4],
     [0, 3.6],
-    [-9.0, -1.3],
-    [9.0, -1.3],
+    [-8, -1.3],
+    [8, -1.3],
+    [0, -9.7],
+    [-11, 7.8],
+    [11, 7.8],
     [-9.0, -9.7],
     [9.0, -9.7],
     [0, 7.8],
@@ -423,7 +456,7 @@ function LeoAvatar() {
   const deskView = useQgStore((state) => state.cameraMode === "desk");
   if (deskView) return null;
   return (
-    <group position={[0, 0, -2.62]} rotation={[0, 0, 0]}>
+    <group position={[0, 0, -2.68]} rotation={[0, 0, 0]}>
       <CharacterModel url={LEO_MODEL} look={LEO_LOOK} pose="sit" />
       <Billboard position={[0, 2.2, 0]}>
         <Text fontSize={0.18} color="#f8e7b0" anchorX="center" outlineWidth={0.012} outlineColor="#0b1220">
@@ -434,11 +467,13 @@ function LeoAvatar() {
   );
 }
 
+const GROK = FURNITURE.find((piece) => piece.id === "grok")!;
+
 function GrokTerminal() {
   const openDesk = useQgStore((state) => state.openDesk);
   return (
     <group
-      position={[1.55, 0, -3.15]}
+      position={[GROK.x, 0, GROK.z]}
       onClick={(event) => {
         event.stopPropagation();
         openDesk("grok");
@@ -471,8 +506,8 @@ function MailboxFlag({
   z: number;
 }) {
   return (
-    <mesh ref={meshRef} position={[x + 0.28, 1.15, z]}>
-      <boxGeometry args={[0.28, 0.04, 0.12]} />
+    <mesh ref={meshRef} position={[x + (x < 0 ? 0.2 : -0.2), 1.36, z]}>
+      <boxGeometry args={[0.12, 0.04, 0.28]} />
       <meshStandardMaterial color="#e23b3b" />
     </mesh>
   );

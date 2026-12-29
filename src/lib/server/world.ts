@@ -1,9 +1,12 @@
 import { lookFor } from "@/lib/avatar-looks";
 import { GROK_BOT_ID } from "@/lib/ids";
+import { mapInboxRow, type InboxItem } from "@/lib/inbox";
+import { SEED_INBOX } from "@/lib/seed-inbox";
 import { safeAvatarUrl } from "@/lib/ingest-validate";
 import { SEED_LEO_MESSAGES, SEED_VALIDATIONS } from "@/lib/seed-office";
 import { SEED_WORLD } from "@/lib/seed-world";
 import { normalizeStatus } from "@/lib/status";
+import { ZONE_IDS } from "@/lib/types";
 import type {
   ActivityEvent,
   AgentRecord,
@@ -24,10 +27,11 @@ export type WorldSnapshot = {
   events: ActivityEvent[];
   validations: ValidationItem[];
   leoMessages: LeoMessage[];
+  inbox: InboxItem[];
   liveData: Record<string, Record<string, unknown>>;
 };
 
-const ZONES = new Set<string>(SEED_WORLD.agents.map((agent) => agent.zoneId));
+const ZONES = new Set<string>(ZONE_IDS);
 
 function asZone(value: string, fallback: ZoneId): ZoneId {
   return ZONES.has(value) ? (value as ZoneId) : fallback;
@@ -79,6 +83,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
       events: [],
       validations: SEED_VALIDATIONS,
       leoMessages: SEED_LEO_MESSAGES,
+      inbox: SEED_INBOX,
       liveData: SEED_WORLD.liveData,
     };
   }
@@ -88,7 +93,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
   const worldId = await resolveWorldId(supabase);
   if (!worldId) return { error: "monde_introuvable" };
 
-  const [agentsRes, statesRes, messagesRes, eventsRes, validationsRes, leoRes, liveRes] = await Promise.all([
+  const [agentsRes, statesRes, messagesRes, eventsRes, validationsRes, leoRes, liveRes, inboxRes] = await Promise.all([
     supabase.from("agents").select("id, external_id, provider, name, role_label, short_role, avatar_url, zone_id, desk_slot").eq("world_id", worldId).eq("active", true),
     supabase.from("agent_state").select("*").eq("world_id", worldId),
     supabase.from("agent_messages").select("*").eq("world_id", worldId).order("created_at", { ascending: true }).limit(400),
@@ -96,6 +101,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     supabase.from("validations").select("*").eq("world_id", worldId).order("created_at", { ascending: false }).limit(80),
     supabase.from("leo_messages").select("*").eq("world_id", worldId).order("created_at", { ascending: true }).limit(200),
     supabase.from("live_data").select("key, payload").eq("world_id", worldId),
+    supabase.from("inbox_items").select("*").eq("world_id", worldId).neq("status", "answered").order("received_at", { ascending: true }).limit(200),
   ]);
 
   if (agentsRes.error || statesRes.error) return { error: "lecture_impossible" };
@@ -105,7 +111,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     .filter((row) => String(row.external_id ?? row.id) !== GROK_BOT_ID)
     .map((row) => {
       const externalId = String(row.external_id ?? row.id);
-      const seed = seedByExternal.get(externalId);
+      const seed = seedByExternal.get(externalId) ?? seedByExternal.get(String(row.id));
       return {
         id: String(row.id),
         externalId,
@@ -165,6 +171,11 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     ? []
     : (leoRes.data ?? []).map((row) => mapLeoMessage(row as Record<string, unknown>));
 
+  // The table may not exist yet (migration not applied): the board is then empty.
+  const inbox: InboxItem[] = inboxRes.error
+    ? []
+    : (inboxRes.data ?? []).map((row) => mapInboxRow(row as Record<string, unknown>));
+
   const liveData: Record<string, Record<string, unknown>> = {};
   for (const row of liveRes.data ?? []) {
     liveData[String(row.key)] = (row.payload ?? {}) as Record<string, unknown>;
@@ -179,6 +190,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     events,
     validations,
     leoMessages,
+    inbox,
     liveData,
   };
 }

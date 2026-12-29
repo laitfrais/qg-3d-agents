@@ -4,6 +4,7 @@ export const FEMALE_VOICE_KEYS = new Set([
   "a853968a-5872-4e92-9c78-7a6941aff3dc",
   "5a8272ec-a110-40c8-af76-9085e0e711ec",
   "8e3ea70e-e41f-4f03-8367-e9f5b3c6dc93",
+  "61c2659b-3761-40bf-b391-7b3a508a0464",
 ]);
 
 /** Stable slot so each agent keeps the same voice across sessions. */
@@ -19,6 +20,7 @@ export const VOICE_SLOT: Record<string, number> = {
   "e5e6ef64-7976-4b58-9c75-ecc9ea077e87": 4, // Julien
   "8e3ea70e-e41f-4f03-8367-e9f5b3c6dc93": 4, // Mathilde
   "8b636d3c-aa2f-45f0-8b7f-85970a260710": 5, // Thomas
+  "61c2659b-3761-40bf-b391-7b3a508a0464": 4, // Margot
   "grok-bot": 6,
 };
 

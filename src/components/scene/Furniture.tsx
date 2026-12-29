@@ -3,27 +3,12 @@
 import { useGLTF } from "@react-three/drei";
 import { useMemo } from "react";
 import * as THREE from "three";
-import { DESKS, SPEAK_SLOT, WAIT_SLOTS } from "@/lib/office-plan";
+import { FURNITURE, type Furnishing } from "@/lib/furniture-plan";
+import { SPEAK_SLOT } from "@/lib/office-plan";
 import { useQgStore } from "@/lib/store";
 import { WallMounted } from "./wall-view";
 
-function deskTint(id: string, zoneId: string): string | undefined {
-  if (zoneId === "vilaoui") return "#312e81";
-  if (zoneId === "recube") return "#5b21b6";
-  if (zoneId === "palajava" || id.startsWith("bedrock-pb")) return "#9a3412";
-  if (id.startsWith("bedrock-ng")) return "#3730a3";
-  return undefined;
-}
-
-function chairTint(id: string, zoneId: string): string | undefined {
-  if (zoneId === "vilaoui") return "#818cf8";
-  if (zoneId === "recube") return "#7c3aed";
-  if (zoneId === "palajava" || id.startsWith("bedrock-pb")) return "#ff5c00";
-  if (id.startsWith("bedrock-ng")) return "#6864ff";
-  return undefined;
-}
-
-function Fitted({
+export function Fitted({
   url,
   height,
   width,
@@ -61,6 +46,10 @@ function Fitted({
     const scale = width ? width / Math.max(size.x, 0.001) : (height ?? 1) / Math.max(size.y, 0.001);
     cloned.scale.setScalar(scale);
     cloned.position.y = -box.min.y * scale;
+    // The footprint middle lands on `position`: many models have a corner origin.
+    const middle = box.getCenter(new THREE.Vector3());
+    cloned.position.x = -middle.x * scale;
+    cloned.position.z = -middle.z * scale;
     return cloned;
   }, [height, scene, tint, width]);
 
@@ -71,62 +60,102 @@ function Fitted({
   );
 }
 
-function LeoChair() {
-  const deskView = useQgStore((state) => state.cameraMode === "desk");
-  if (deskView) return null;
-  return <Fitted url="/models/furniture/chairdesk.glb" height={1.12} position={[0, 0, -2.72]} rotationY={0} tint="#3f2a1d" />;
+function Box({ at, size, color, glow }: { at: [number, number, number]; size: [number, number, number]; color: string; glow?: string }) {
+  return (
+    <mesh position={at} castShadow receiveShadow>
+      <boxGeometry args={size} />
+      <meshStandardMaterial color={color} roughness={0.75} emissive={glow ?? "#000000"} emissiveIntensity={glow ? 0.6 : 0} />
+    </mesh>
+  );
+}
+
+/*
+ * Procedural pieces are modelled facing +Z, `w` along X and `d` along Z, then
+ * turned by their rotY, so the footprint matches the furniture plan.
+ */
+function Custom({ piece }: { piece: Furnishing }) {
+  const turned = Math.abs(Math.sin(piece.rotY)) > 0.5;
+  const w = turned ? piece.depth : piece.width;
+  const d = turned ? piece.width : piece.depth;
+  const h = piece.height;
+  return (
+    <group position={[piece.x, 0, piece.z]} rotation={[0, piece.rotY, 0]}>
+      {piece.custom === "kitchen" ? (
+        <>
+          <Box at={[0, 0.43, -0.03]} size={[w, 0.86, d - 0.06]} color="#a8744a" />
+          <Box at={[0, 0.89, 0]} size={[w, 0.06, d]} color="#f1e7d6" />
+          <Box at={[-w / 4, 0.93, 0]} size={[0.5, 0.02, 0.42]} color="#8d99a6" />
+          <Box at={[w / 4, 1.07, -0.05]} size={[0.26, 0.3, 0.3]} color="#2b2b2b" />
+          {[-w / 3, 0, w / 3].map((x) => (
+            <Box key={x} at={[x, 0.62, d / 2 - 0.04]} size={[0.22, 0.05, 0.03]} color="#f1e7d6" />
+          ))}
+        </>
+      ) : piece.custom === "vending" ? (
+        <>
+          <Box at={[0, h / 2, -0.02]} size={[w, h, d - 0.04]} color="#b83a3a" />
+          <Box at={[-0.11, 1.15, d / 2 - 0.03]} size={[0.55, 1.2, 0.02]} color="#1f2937" />
+          {[0.75, 1.05, 1.35, 1.6].map((y) =>
+            [-0.27, -0.11, 0.05].map((x) => (
+              <Box key={`${x}-${y}`} at={[x, y, d / 2 - 0.015]} size={[0.1, 0.15, 0.02]} color={x < -0.2 ? "#fbbf24" : x > 0 ? "#38bdf8" : "#4ade80"} />
+            )),
+          )}
+          <Box at={[0.31, 1.15, d / 2 - 0.02]} size={[0.14, 0.4, 0.02]} color="#e5e7eb" />
+          <Box at={[-0.11, 0.3, d / 2 - 0.02]} size={[0.55, 0.18, 0.02]} color="#111827" />
+        </>
+      ) : piece.custom === "table" ? (
+        <>
+          <Box at={[0, h - 0.03, 0]} size={[w, 0.06, d]} color="#c9a06a" />
+          <Box at={[0, (h - 0.06) / 2, 0]} size={[0.12, h - 0.06, 0.12]} color="#4b4038" />
+          <Box at={[0, 0.02, 0]} size={[0.5, 0.04, 0.5]} color="#4b4038" />
+        </>
+      ) : piece.custom === "mailbox" ? (
+        // A wall cabinet of pigeonholes, on a plinth.
+        <>
+          <Box at={[0, h / 2, -0.01]} size={[w, h, d - 0.02]} color="#8a5a38" />
+          {[0.45, 0.78, 1.11].map((y) =>
+            [-0.22, 0.22].map((x) => (
+              <group key={`${x}-${y}`}>
+                <Box at={[x, y, d / 2 - 0.01]} size={[0.38, 0.26, 0.012]} color="#d8c3a4" />
+                <Box at={[x, y + 0.04, d / 2]} size={[0.24, 0.03, 0.006]} color="#2a2118" />
+              </group>
+            )),
+          )}
+        </>
+      ) : null}
+    </group>
+  );
 }
 
 export function Furniture() {
+  const deskView = useQgStore((state) => state.cameraMode === "desk");
   return (
     <group>
-      {DESKS.map((desk) => (
-        <group key={`seat-${desk.id}`}>
-          <Fitted url="/models/furniture/desk.glb" height={0.76} position={[desk.x, 0, desk.z]} rotationY={desk.rotY} tint={deskTint(desk.id, desk.zoneId)} />
+      {FURNITURE.map((piece) => {
+        // Seated at the desk, the camera is where Léo's chair stands.
+        if (deskView && piece.id === "leo-chair") return null;
+        if (piece.custom) return <Custom key={piece.id} piece={piece} />;
+        const turned = Math.abs(Math.sin(piece.rotY)) > 0.5;
+        const size = piece.kind === "rug" || piece.kind === "seat" || piece.kind === "coffee-table"
+          ? { width: turned ? piece.depth : piece.width }
+          : { height: piece.height };
+        return (
           <Fitted
-            url="/models/furniture/chairdesk.glb"
-            height={0.98}
-            position={[desk.seatX, 0, desk.seatZ]}
-            rotationY={desk.rotY + Math.PI}
-            tint={chairTint(desk.id, desk.zoneId)}
+            key={piece.id}
+            url={`/models/furniture/${piece.model}.glb`}
+            {...size}
+            position={[piece.x, piece.y, piece.z]}
+            rotationY={piece.rotY}
+            tint={piece.tint}
           />
-        </group>
-      ))}
-      {DESKS.map((desk) => (
-        <group key={desk.id}>
-          <Fitted
-            url="/models/furniture/computerscreen.glb"
-            height={0.42}
-            position={[desk.x, 0.76, desk.z]}
-            rotationY={desk.rotY}
-          />
-          <Fitted
-            url="/models/furniture/computerkeyboard.glb"
-            height={0.04}
-            position={[desk.x, 0.76, desk.z + (desk.rotY === 0 ? 0.18 : -0.18)]}
-            rotationY={desk.rotY}
-          />
-        </group>
-      ))}
+        );
+      })}
 
-      <LeoChair />
-
-      <Fitted url="/models/furniture/rugrectangle.glb" width={3.4} position={[0, 0.015, -1.7]} tint="#8a6236" />
-      <Fitted url="/models/furniture/ruground.glb" width={1.7} position={[SPEAK_SLOT.x, 0.02, SPEAK_SLOT.z]} tint="#d6b25e" />
-      <mesh position={[SPEAK_SLOT.x, 0.03, SPEAK_SLOT.z]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[SPEAK_SLOT.x, 0.035, SPEAK_SLOT.z]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[0.72, 0.86, 32]} />
         <meshStandardMaterial color="#dcc98f" emissive="#d6b25e" emissiveIntensity={0.08} />
       </mesh>
       <spotLight position={[SPEAK_SLOT.x, 2.8, SPEAK_SLOT.z + 0.25]} angle={0.42} penumbra={0.9} intensity={6} distance={6} color="#ffe7b0" />
 
-      <Fitted url="/models/furniture/loungesofalong.glb" width={2.1} position={[-3.85, 0, 0.45]} rotationY={Math.PI / 2} tint="#6d4c35" />
-      <Fitted url="/models/furniture/tablecoffee.glb" width={0.9} position={[-2.55, 0, 0.45]} />
-      <Fitted url="/models/furniture/loungechair.glb" height={0.86} position={[-2.55, 0, 1.35]} rotationY={Math.PI} />
-      <Fitted url="/models/furniture/bookcaseclosed.glb" height={1.9} position={[-4.75, 0, -3.9]} rotationY={Math.PI / 2} />
-      <Fitted url="/models/furniture/bookcaseopen.glb" height={1.75} position={[4.75, 0, -3.9]} rotationY={-Math.PI / 2} />
-      <Fitted url="/models/furniture/pottedplant.glb" height={1.25} position={[4.45, 0, -4.7]} />
-      <Fitted url="/models/furniture/plantsmall2.glb" height={0.7} position={[-4.5, 0, 1.55]} />
-      <Fitted url="/models/furniture/lampsquarefloor.glb" height={1.55} position={[-3.3, 0, -4.4]} />
       {/* Windows and whiteboard of the north wall, flattened with it in the cutaway. */}
       <WallMounted position={[0, 1.45, -5.22]} halfWidth={2.5} top={0.75} squash>
         <Fitted url="/models/furniture/wallwindow.glb" height={1.5} position={[-1.7, -0.75, 0]} />
@@ -144,51 +173,6 @@ export function Furniture() {
           <meshStandardMaterial color="#1f2937" />
         </mesh>
       </WallMounted>
-
-      {WAIT_SLOTS.slice(0, 4).map((slot) => (
-        <Fitted
-          key={slot.id}
-          url="/models/furniture/kaykit-chair.glb"
-          height={0.9}
-          position={[slot.x, 0, slot.z]}
-          rotationY={Math.PI}
-          tint="#5c4636"
-        />
-      ))}
-
-      <Fitted url="/models/furniture/rugrectangle.glb" width={2.2} position={[-9.0, 0.015, -9.6]} tint="#818cf8" />
-      <Fitted url="/models/furniture/rugrectangle.glb" width={2.4} position={[0, 0.015, 7.6]} tint="#7c3aed" />
-      <Fitted url="/models/furniture/rugrectangle.glb" width={2.0} position={[8.8, 0.015, -1.3]} tint="#ff5c00" />
-      <Fitted url="/models/furniture/rugrectangle.glb" width={1.6} position={[7.2, 0.015, -9.6]} tint="#ff5c00" />
-      <Fitted url="/models/furniture/rugrectangle.glb" width={1.6} position={[10.7, 0.015, -9.6]} tint="#6864ff" />
-      <Fitted url="/models/furniture/rugrectangle.glb" width={2.0} position={[-8.8, 0.015, -1.2]} tint="#94a3b8" />
-      <Fitted url="/models/furniture/plantsmall1.glb" height={0.7} position={[-11.7, 0, -11.6]} />
-      <Fitted url="/models/furniture/pottedplant.glb" height={1.05} position={[8.1, 0, 9.8]} tint="#7c3aed" />
-      <Fitted url="/models/furniture/plantsmall2.glb" height={0.65} position={[-11.8, 0, -8.0]} tint="#818cf8" />
-      <Fitted url="/models/furniture/bookcaseopen.glb" height={1.65} position={[-11.9, 0, -8.9]} rotationY={Math.PI / 2} tint="#312e81" />
-      <Fitted url="/models/furniture/bookcaseclosed.glb" height={1.7} position={[11.9, 0, -8.6]} rotationY={-Math.PI / 2} />
-      <Fitted url="/models/furniture/plantsmall1.glb" height={0.7} position={[11.7, 0, -11.6]} tint="#ff5c00" />
-      <Fitted url="/models/furniture/bookcaseclosed.glb" height={1.7} position={[-11.9, 0, -3.9]} rotationY={Math.PI / 2} />
-      <Fitted url="/models/furniture/loungesofa.glb" width={1.6} position={[-8.8, 0, 1.5]} rotationY={Math.PI} />
-      <Fitted url="/models/furniture/plantsmall2.glb" height={0.65} position={[-11.7, 0, 1.8]} />
-      <Fitted url="/models/furniture/bookcaseopen.glb" height={1.65} position={[11.9, 0, -3.9]} rotationY={-Math.PI / 2} tint="#9a3412" />
-      <Fitted url="/models/furniture/plantsmall1.glb" height={0.7} position={[11.7, 0, 1.6]} tint="#ff5c00" />
-      <Fitted url="/models/furniture/bookcaseclosed.glb" height={1.7} position={[-8.5, 0, 9.1]} rotationY={Math.PI} tint="#5b21b6" />
-      <Fitted url="/models/furniture/loungesofa.glb" width={1.7} position={[0, 0, 6.3]} rotationY={0} tint="#5b21b6" />
-      <Fitted url="/models/furniture/tablecoffee.glb" width={0.8} position={[0, 0, 7.3]} />
-      <Fitted url="/models/furniture/plantsmall2.glb" height={0.65} position={[-7.6, 0, 9.6]} tint="#7c3aed" />
-      <Fitted url="/models/furniture/lamproundfloor.glb" height={1.45} position={[7.6, 0, 6.2]} />
-      <Fitted url="/models/furniture/plantsmall1.glb" height={0.65} position={[-4.2, 0, 3.7]} />
-      <Fitted url="/models/furniture/plantsmall2.glb" height={0.65} position={[4.2, 0, 3.7]} />
-
-      <mesh position={[-10.4, 0.6, 3.85]} castShadow>
-        <boxGeometry args={[0.7, 1.2, 0.6]} />
-        <meshStandardMaterial color="#c45c26" roughness={0.7} />
-      </mesh>
-      <mesh position={[10.4, 0.6, 3.85]} castShadow>
-        <boxGeometry args={[0.7, 1.2, 0.6]} />
-        <meshStandardMaterial color="#c45c26" roughness={0.7} />
-      </mesh>
     </group>
   );
 }
