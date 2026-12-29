@@ -82,7 +82,7 @@ export default function SceneCanvas() {
         <Building />
         <WallScreens />
         <Agents />
-        {!qualityLow ? <ContactShadows position={[0, 0.02, 0]} opacity={0.35} scale={60} blur={2.2} far={8} /> : null}
+        {!qualityLow ? <ContactShadows position={[0, 0.02, 0]} opacity={0.35} scale={32} blur={2.2} far={8} /> : null}
         <CameraRig />
         <SimulationTicker />
         <SceneEffects />

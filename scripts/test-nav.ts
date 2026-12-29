@@ -27,24 +27,24 @@ const start = DESK_BY_ID.get("vilaoui-02");
 if (!start) failures.push("missing vilaoui desk");
 
 for (const box of Object.values(MAILBOXES)) {
-  const from = start ?? { seatX: -17.4, seatZ: -15.8 };
+  const from = start ?? { seatX: -7.4, seatZ: -9.98 };
   const path = findPath(from.seatX, from.seatZ, box.standX, box.standZ, grid);
   if (path.length === 0) failures.push(`no path to ${box.id}`);
 }
 
-const toOffice = findPath(-17.4, -15.8, -1.15, 2.15, grid);
+const toOffice = findPath(-7.4, -9.98, -1.05, 1.85, grid);
 if (toOffice.length === 0) failures.push("no path from Salle Vilaoui to Bureau de Léo");
 
-const bedrock = findPath(13.2, -15.6, -1.15, 2.15, grid);
+const bedrock = findPath(7.2, -11.02, -1.05, 1.85, grid);
 if (bedrock.length === 0) failures.push("no path from Salle Bedrock to the waiting area");
 
-const recube = findPath(-5.4, 16.2, 17.6, 0.4, grid);
+const recube = findPath(-3.3, 6.78, 8.8, -2.22, grid);
 if (recube.length === 0) failures.push("no path from Salle Recube to Salle PalaJava");
 
-const speak = findPath(-1.15, 2.15, 0, -0.45, grid);
+const speak = findPath(-1.05, 1.85, 0, -0.45, grid);
 if (speak.length === 0) failures.push("no path from the waiting line to Léo's desk");
 
-const hector = findPath(3.25, -2.57, -17.4, -15.8, grid);
+const hector = findPath(3.15, -2.57, -7.4, -9.98, grid);
 if (hector.length === 0) failures.push("no path from Hector's desk to Salle Vilaoui");
 
 console.log(

@@ -13,9 +13,9 @@ const keys = new Set<string>();
 
 const PRESETS: Record<Exclude<CameraMode, "fpv">, { position: [number, number, number]; target: [number, number, number]; fov: number }> = {
   desk: { position: [-0.08, 1.7, -3.58], target: [0.02, 0.74, 0.35], fov: 54 },
-  rooms: { position: [7.2, 9.4, 8.6], target: [0, 0.6, -0.4], fov: 46 },
-  openspace: { position: [0.4, 5.8, 13.6], target: [0, 0.9, 3.4], fov: 50 },
-  command: { position: [0, 26, 18], target: [0, 0.4, 0], fov: 42 },
+  rooms: { position: [0.4, 12.2, 10.4], target: [0, 0.4, -1.0], fov: 44 },
+  openspace: { position: [0.2, 5.2, 8.8], target: [0, 0.8, 2.4], fov: 48 },
+  command: { position: [0, 15, 9.5], target: [0, 0.4, -0.8], fov: 42 },
 };
 
 function blocked(x: number, z: number): boolean {
@@ -112,7 +112,7 @@ function PresetCamera() {
       enablePan={orbit}
       maxPolarAngle={Math.PI / 2.15}
       minDistance={4}
-      maxDistance={70}
+      maxDistance={28}
       target={PRESETS[mode === "fpv" ? "desk" : mode].target}
     />
   );

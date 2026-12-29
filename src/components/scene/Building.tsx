@@ -17,19 +17,17 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
 const FLOORS: Array<{ id: string; x: number; z: number; w: number; d: number; style: string }> = [
-  { id: "corridor-n", x: 0, z: -7.0, w: 53.2, d: 3.0, style: "corridor" },
-  { id: "corridor-s", x: 0, z: 8.2, w: 53.2, d: 5.6, style: "corridor" },
-  { id: "corridor-w", x: -22.4, z: 15.6, w: 8.6, d: 9.2, style: "corridor" },
-  { id: "corridor-e", x: 22.4, z: 15.6, w: 8.6, d: 9.2, style: "corridor" },
-  { id: "leo-approach", x: 0, z: 4.35, w: 10.6, d: 2.3, style: "corridor" },
-  { id: "leo-alcove", x: 0, z: -4.85, w: 10.6, d: 1.3, style: "corridor" },
-  { id: "vilaoui", x: -17.5, z: -14.4, w: 18.2, d: 11.6, style: "vilaoui" },
-  { id: "bedrock-pala", x: 13.15, z: -14.4, w: 9.3, d: 11.6, style: "palajava" },
-  { id: "bedrock-ng", x: 22.35, z: -14.4, w: 9.1, d: 11.6, style: "bedrock-ng" },
-  { id: "direction", x: -16.0, z: 0, w: 21.0, d: 10.6, style: "direction" },
-  { id: "leo", x: 0, z: -0.5, w: 10.6, d: 7.2, style: "leo" },
-  { id: "palajava", x: 16.0, z: 0, w: 21.0, d: 10.6, style: "palajava" },
-  { id: "recube", x: 0, z: 15.7, w: 35.6, d: 8.8, style: "recube" },
+  { id: "corridor-n", x: 0, z: -6.1, w: 25.2, d: 1.4, style: "corridor" },
+  { id: "corridor-s", x: 0, z: 3.8, w: 25.2, d: 2.0, style: "corridor" },
+  { id: "corridor-w", x: -11.0, z: 7.8, w: 3.4, d: 5.8, style: "corridor" },
+  { id: "corridor-e", x: 11.0, z: 7.8, w: 3.4, d: 5.8, style: "corridor" },
+  { id: "vilaoui", x: -9.0, z: -9.7, w: 7.4, d: 5.6, style: "vilaoui" },
+  { id: "bedrock-pala", x: 7.1, z: -9.7, w: 3.6, d: 5.6, style: "palajava" },
+  { id: "bedrock-ng", x: 10.85, z: -9.7, w: 3.7, d: 5.6, style: "bedrock-ng" },
+  { id: "direction", x: -9.0, z: -1.3, w: 7.4, d: 8.0, style: "direction" },
+  { id: "leo", x: 0, z: -1.3, w: 10.2, d: 8.0, style: "leo" },
+  { id: "palajava", x: 9.0, z: -1.3, w: 7.4, d: 8.0, style: "palajava" },
+  { id: "recube", x: 0, z: 7.8, w: 18.2, d: 5.8, style: "recube" },
 ];
 
 const FLOOR_COLOR: Record<string, string> = {
@@ -43,14 +41,14 @@ const FLOOR_COLOR: Record<string, string> = {
 };
 
 const LIGHTS: Array<{ x: number; z: number; color: string }> = [
-  { x: 0, z: -0.4, color: ROOM_STYLE.leo.light },
-  { x: -16.0, z: 0, color: ROOM_STYLE.direction.light },
-  { x: -17.5, z: -14.4, color: ROOM_STYLE.vilaoui.light },
-  { x: 13.2, z: -14.4, color: ROOM_STYLE.palajava.light },
-  { x: 22.2, z: -14.4, color: "#d9d7ff" },
-  { x: 16.0, z: 0, color: ROOM_STYLE.palajava.light },
-  { x: 0, z: 15.7, color: ROOM_STYLE.recube.light },
-  { x: 0, z: 8.2, color: ROOM_STYLE.corridor.light },
+  { x: 0, z: -1.3, color: ROOM_STYLE.leo.light },
+  { x: -9.0, z: -1.3, color: ROOM_STYLE.direction.light },
+  { x: -9.0, z: -9.7, color: ROOM_STYLE.vilaoui.light },
+  { x: 7.1, z: -9.7, color: ROOM_STYLE.palajava.light },
+  { x: 10.85, z: -9.7, color: "#d9d7ff" },
+  { x: 9.0, z: -1.3, color: ROOM_STYLE.palajava.light },
+  { x: 0, z: 7.8, color: ROOM_STYLE.recube.light },
+  { x: 0, z: 3.8, color: ROOM_STYLE.corridor.light },
 ];
 
 function wallStyle(id: string): string {
@@ -106,11 +104,11 @@ export function Building() {
   return (
     <group>
       <mesh position={[0, -1.6, 0]} receiveShadow>
-        <cylinderGeometry args={[36, 30, 3.2, 28]} />
+        <cylinderGeometry args={[18, 16, 3.2, 28]} />
         <meshStandardMaterial color="#6d5a45" roughness={0.95} />
       </mesh>
       <mesh position={[0, -0.02, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <circleGeometry args={[35.2, 36]} />
+        <circleGeometry args={[17.4, 36]} />
         <meshStandardMaterial color="#6f8f55" roughness={1} />
       </mesh>
 
@@ -132,37 +130,36 @@ export function Building() {
       <LeoAvatar />
       <GrokTerminal />
 
-      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Salle Vilaoui" position={[-26.7, 1.7, -14.4]} rotationY={Math.PI / 2} color="#c7d2fe" />
-      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Vilaoui" position={[-17.5, 1.75, -20.2]} width={1.25} color="#c7d2fe" />
-      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Vilaoui" position={[-18.2, 1.55, -8.62]} rotationY={Math.PI} width={0.7} color="#c7d2fe" />
-      <DoorPlate label="Salle Vilaoui" position={[-18.2, 2.15, -8.35]} color="#818cf8" />
+      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Salle Vilaoui" position={[-12.55, 1.7, -9.7]} rotationY={Math.PI / 2} color="#c7d2fe" />
+      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Vilaoui" position={[-9.0, 1.75, -12.35]} width={1.15} color="#c7d2fe" />
+      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Vilaoui" position={[-8.9, 1.55, -6.95]} rotationY={Math.PI} width={0.62} color="#c7d2fe" />
+      <DoorPlate label="Salle Vilaoui" position={[-8.9, 2.15, -6.62]} color="#818cf8" />
 
-      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium Bedrock" position={[13.2, 1.75, -20.2]} width={1.2} color="#ffd7bf" />
-      <BrandMark url="/brand/nationsglory/logo-icon.png" label="NationsGlory Bedrock" position={[22.2, 1.75, -20.2]} width={1.2} color="#d9d7ff" />
-      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium Bedrock" position={[8.55, 1.7, -14.4]} rotationY={Math.PI / 2} color="#ffd7bf" />
-      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[12.4, 1.55, -8.62]} rotationY={Math.PI} width={0.7} color="#ffd7bf" />
-      <BrandMark url="/brand/nationsglory/logo-icon.png" label="NationsGlory Bedrock" position={[26.7, 1.7, -14.4]} rotationY={-Math.PI / 2} color="#d9d7ff" />
-      <BrandMark url="/brand/nationsglory/logo-icon.png" label="NationsGlory" position={[23.4, 1.55, -8.62]} rotationY={Math.PI} width={0.7} color="#d9d7ff" />
-      <DoorPlate label="Paladium Bedrock" position={[13.2, 2.15, -8.35]} color="#ff5c00" />
-      <DoorPlate label="NationsGlory Bedrock" position={[22.2, 2.15, -8.35]} color="#6864ff" />
-      <mesh position={[17.7, 0.04, -14.4]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[0.18, 11.2]} />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium Bedrock" position={[7.1, 1.75, -12.35]} width={1.05} color="#ffd7bf" />
+      <BrandMark url="/brand/nationsglory/logo-icon.png" label="NationsGlory Bedrock" position={[10.85, 1.75, -12.35]} width={1.05} color="#d9d7ff" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium Bedrock" position={[5.45, 1.7, -9.7]} rotationY={Math.PI / 2} color="#ffd7bf" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[7.1, 1.55, -6.95]} rotationY={Math.PI} width={0.62} color="#ffd7bf" />
+      <BrandMark url="/brand/nationsglory/logo-icon.png" label="NationsGlory Bedrock" position={[12.55, 1.7, -9.7]} rotationY={-Math.PI / 2} color="#d9d7ff" />
+      <BrandMark url="/brand/nationsglory/logo-icon.png" label="NationsGlory" position={[10.85, 1.55, -6.95]} rotationY={Math.PI} width={0.62} color="#d9d7ff" />
+      <DoorPlate label="Salle Bedrock" position={[8.9, 2.15, -6.62]} color="#ff5c00" />
+      <mesh position={[9.0, 0.04, -9.7]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.16, 5.4]} />
         <meshStandardMaterial color="#f8fafc" />
       </mesh>
 
-      <BrandMark url="/brand/paladium/logo-icon.png" label="Salle PalaJava" position={[16.0, 1.75, -5.22]} width={1.25} color="#ffd7bf" />
-      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[26.7, 1.7, 0]} rotationY={-Math.PI / 2} color="#ffd7bf" />
-      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[17.2, 1.55, 5.38]} rotationY={Math.PI} width={0.7} color="#ffd7bf" />
-      <DoorPlate label="Salle PalaJava" position={[17.2, 2.15, 5.72]} color="#ff5c00" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Salle PalaJava" position={[9.0, 1.75, -5.22]} width={1.15} color="#ffd7bf" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[12.55, 1.7, -1.3]} rotationY={-Math.PI / 2} color="#ffd7bf" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[8.9, 1.55, 2.62]} rotationY={Math.PI} width={0.62} color="#ffd7bf" />
+      <DoorPlate label="Salle PalaJava" position={[8.9, 2.15, 2.98]} color="#ff5c00" />
 
-      <BrandMark url="/brand/recube/logo-horizontal.png" label="Salle Recube" position={[-17.7, 1.7, 15.7]} rotationY={Math.PI / 2} width={2.3} height={0.58} />
-      <BrandMark url="/brand/recube/logo-icon.png" label="Salle Recube" position={[0, 1.75, 20.28]} rotationY={Math.PI} width={1.35} color="#ddd6fe" />
-      <BrandMark url="/brand/recube/logo-horizontal.png" label="Recube" position={[-8, 1.7, 20.28]} rotationY={Math.PI} width={2.4} height={0.6} />
-      <BrandMark url="/brand/recube/logo-icon.png" label="Recube" position={[-2.3, 1.7, 11.28]} width={0.85} color="#ddd6fe" />
-      <DoorPlate label="Salle Recube" position={[0, 2.2, 10.95]} color="#7c3aed" />
+      <BrandMark url="/brand/recube/logo-horizontal.png" label="Salle Recube" position={[-8.95, 1.7, 7.8]} rotationY={Math.PI / 2} width={2.1} height={0.52} />
+      <BrandMark url="/brand/recube/logo-icon.png" label="Salle Recube" position={[0, 1.75, 10.55]} rotationY={Math.PI} width={1.2} color="#ddd6fe" />
+      <BrandMark url="/brand/recube/logo-horizontal.png" label="Recube" position={[-4.2, 1.7, 10.55]} rotationY={Math.PI} width={2.1} height={0.52} />
+      <BrandMark url="/brand/recube/logo-icon.png" label="Recube" position={[-2.2, 1.7, 5.02]} width={0.75} color="#ddd6fe" />
+      <DoorPlate label="Salle Recube" position={[0, 2.2, 4.62]} color="#7c3aed" />
 
-      <DoorPlate label="Bureau de Léo" position={[0, 2.05, 3.38]} color="#f8e7b0" />
-      <DoorPlate label="Antichambre Direction" position={[-18.2, 2.15, 5.72]} color="#cbd5e1" />
+      <DoorPlate label="Bureau de Léo" position={[0, 2.05, 2.98]} color="#f8e7b0" />
+      <DoorPlate label="Antichambre Direction" position={[-8.9, 2.15, 2.98]} color="#cbd5e1" />
 
       {LIGHTS.map((light) => (
         <pointLight key={`${light.x}-${light.z}`} position={[light.x, 2.7, light.z]} intensity={16} distance={14} color={light.color} />
@@ -170,7 +167,7 @@ export function Building() {
 
       {showCeiling ? (
         <mesh position={[0, 3.15, 0]}>
-          <boxGeometry args={[53.6, 0.12, 40.6]} />
+          <boxGeometry args={[25.4, 0.12, 23.2]} />
           <meshStandardMaterial color="#f7f4ee" />
         </mesh>
       ) : null}
@@ -178,11 +175,11 @@ export function Building() {
       <MailboxFlag meshRef={flagL} x={MAILBOXES["mailbox-reception"].x} z={MAILBOXES["mailbox-reception"].z} />
       <MailboxFlag meshRef={flagR} x={MAILBOXES["mailbox-kitchen"].x} z={MAILBOXES["mailbox-kitchen"].z} />
 
-      <Tree x={-30} z={-8} />
-      <Tree x={30} z={4} />
-      <Tree x={-28} z={18} />
-      <Tree x={26} z={-20} />
-      <Tree x={8} z={24} />
+      <Tree x={-16} z={-6} />
+      <Tree x={16} z={2} />
+      <Tree x={-15} z={12} />
+      <Tree x={15} z={-13} />
+      <Tree x={4} z={14} />
     </group>
   );
 }
@@ -213,8 +210,8 @@ function Parquet() {
   }, []);
   if (!texture) return null;
   return (
-    <mesh position={[0, 0.02, -0.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-      <planeGeometry args={[10.4, 7.0]} />
+    <mesh position={[0, 0.02, -1.3]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <planeGeometry args={[10.0, 7.8]} />
       <meshStandardMaterial map={texture} roughness={0.55} />
     </mesh>
   );
@@ -248,7 +245,12 @@ function CeilingLights() {
     [0, 2.2],
     [-3.2, -1.4],
     [3.2, -1.4],
-    [0, 7.4],
+    [0, 3.6],
+    [-9.0, -1.3],
+    [9.0, -1.3],
+    [-9.0, -9.7],
+    [9.0, -9.7],
+    [0, 7.8],
   ];
   return (
     <group>
@@ -267,10 +269,16 @@ function CeilingLights() {
 
 function StickyNotes() {
   const notes: Array<[number, number, number, string]> = [
-    [5.15, 1.7, -1.6, "#f9a8d4"],
-    [5.15, 1.95, -0.9, "#fde68a"],
-    [-5.15, 1.65, -1.4, "#93c5fd"],
-    [-5.15, 1.9, -0.6, "#86efac"],
+    [5.05, 1.7, -1.6, "#f9a8d4"],
+    [5.05, 1.95, -0.9, "#fde68a"],
+    [-5.05, 1.65, -1.4, "#93c5fd"],
+    [-5.05, 1.9, -0.6, "#86efac"],
+    [-12.55, 1.55, -8.4, "#c7d2fe"],
+    [12.55, 1.55, -8.4, "#fdba74"],
+    [-8.9, 1.7, 1.4, "#fde68a"],
+    [8.9, 1.7, 1.4, "#fdba74"],
+    [-6.4, 1.6, 10.55, "#ddd6fe"],
+    [6.4, 1.6, 10.55, "#c4b5fd"],
   ];
   return (
     <group>
