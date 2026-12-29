@@ -11,7 +11,9 @@ export function supabaseConfigured(): boolean {
 
 export function getServiceClient(): SupabaseClient | null {
   if (!supabaseConfigured()) return null;
-  return createClient(supabaseUrl(), process.env.SUPABASE_SERVICE_ROLE_KEY as string, {
+  // Les clés `sb_secret_...` ne sont pas des JWT : on les passe telles quelles à supabase-js.
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
+  return createClient(supabaseUrl(), serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }

@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { QgHud } from "./hud/QgHud";
 import { SceneLoader } from "./SceneLoader";
+import { Toaster } from "./ui/sonner";
 import { startRealtime } from "@/lib/realtime";
 import { useQgStore } from "@/lib/store";
 
@@ -18,6 +19,7 @@ export function QgApp() {
     <main className="relative h-screen w-screen overflow-hidden bg-[#0b1220]">
       <SceneLoader />
       <QgHud />
+      <Toaster />
     </main>
   );
 }

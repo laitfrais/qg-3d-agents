@@ -64,7 +64,7 @@ function FirstPersonCamera() {
   const { camera, gl } = useThree();
   const yaw = useRef(Math.PI);
   const pitch = useRef(0);
-  const pos = useRef(new THREE.Vector3(-20, 1.65, 16));
+  const pos = useRef(new THREE.Vector3(0, 1.65, 8.4));
 
   useEffect(() => {
     camera.position.copy(pos.current);

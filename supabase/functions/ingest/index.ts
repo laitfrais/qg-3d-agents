@@ -12,7 +12,10 @@ const STATUS_FROM_LABEL: Record<string, string> = {
   Absent: "offline",
 };
 
-const ALLOWED_KEYS = new Set(["agent", "status", "summary", "link", "idempotency_key"]);
+const ALLOWED_KEYS = new Set(["agent", "status", "summary", "link", "idempotency_key", "question", "type"]);
+const VALIDATION_KEYS = new Set(["type", "agent", "title", "summary", "link", "kind", "idempotency_key"]);
+const GROK_KEYS = new Set(["type", "in_reply_to", "body"]);
+const KINDS = new Set(["mail", "facture", "document", "autre"]);
 const FORBIDDEN_KEY =
   /(student|eleve|élève|grade|note|iban|bank|banque|rib|bic|salary|salaire|password|secret|token|card|carte|ssn|email|telephone|phone)/i;
 const SENSITIVE_TEXT = [
@@ -24,6 +27,7 @@ const SENSITIVE_TEXT = [
   /\b\d{1,2}(?:[.,]\d+)?\s*\/\s*20\b/,
 ];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const GROK_BOT_ID = "70db99e2-8381-45a5-8a2c-166aba0f54ec";
 const RATE_LIMIT = 30;
 const RATE_WINDOW_MS = 60_000;
 
@@ -44,17 +48,35 @@ function sensitive(value: string): boolean {
   return SENSITIVE_TEXT.some((pattern) => pattern.test(value));
 }
 
-type Report = {
+function parseLink(value: unknown): { ok: true; link: string | null } | { ok: false; error: string } {
+  if (value == null || value === "") return { ok: true, link: null };
+  if (typeof value !== "string" || value.trim().length > 500) return { ok: false, error: "lien_invalide" };
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return { ok: false, error: "lien_invalide" };
+    if (sensitive(parsed.toString())) return { ok: false, error: "donnee_sensible" };
+    return { ok: true, link: parsed.toString() };
+  } catch {
+    return { ok: false, error: "lien_invalide" };
+  }
+}
+
+function parseIdempotency(value: unknown): { ok: true; key: string | null } | { ok: false; error: string } {
+  if (value == null || value === "") return { ok: true, key: null };
+  if (typeof value !== "string" || !/^[a-zA-Z0-9._:-]{1,128}$/.test(value)) return { ok: false, error: "idempotence_invalide" };
+  return { ok: true, key: value };
+}
+
+type StatusReport = {
   agent: string;
   statusCode: string;
   summary: string;
   link: string | null;
+  question: string | null;
   idempotencyKey: string | null;
 };
 
-function validate(body: unknown): { ok: true; report: Report } | { ok: false; error: string } {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, error: "payload_invalide" };
-  const record = body as Record<string, unknown>;
+function validateStatus(record: Record<string, unknown>): { ok: true; report: StatusReport } | { ok: false; error: string } {
   for (const key of Object.keys(record)) {
     if (!ALLOWED_KEYS.has(key) || FORBIDDEN_KEY.test(key)) return { ok: false, error: "champ_interdit" };
   }
@@ -66,28 +88,18 @@ function validate(body: unknown): { ok: true; report: Report } | { ok: false; er
   const summary = typeof record.summary === "string" ? record.summary.trim() : "";
   if (!summary || summary.length > 280) return { ok: false, error: "resume_invalide" };
   if (sensitive(summary)) return { ok: false, error: "donnee_sensible" };
-
-  let link: string | null = null;
-  if (record.link != null && record.link !== "") {
-    if (typeof record.link !== "string" || record.link.trim().length > 500) return { ok: false, error: "lien_invalide" };
-    try {
-      const parsed = new URL(record.link.trim());
-      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return { ok: false, error: "lien_invalide" };
-      if (sensitive(parsed.toString())) return { ok: false, error: "donnee_sensible" };
-      link = parsed.toString();
-    } catch {
-      return { ok: false, error: "lien_invalide" };
-    }
+  const link = parseLink(record.link);
+  if (!link.ok) return link;
+  let question: string | null = null;
+  if (record.question != null && record.question !== "") {
+    if (typeof record.question !== "string") return { ok: false, error: "question_invalide" };
+    question = record.question.trim();
+    if (!question || question.length > 500) return { ok: false, error: "question_invalide" };
+    if (sensitive(question)) return { ok: false, error: "donnee_sensible" };
   }
-
-  let idempotencyKey: string | null = null;
-  if (record.idempotency_key != null && record.idempotency_key !== "") {
-    if (typeof record.idempotency_key !== "string" || !/^[a-zA-Z0-9._:-]{1,128}$/.test(record.idempotency_key)) {
-      return { ok: false, error: "idempotence_invalide" };
-    }
-    idempotencyKey = record.idempotency_key;
-  }
-  return { ok: true, report: { agent, statusCode, summary, link, idempotencyKey } };
+  const idem = parseIdempotency(record.idempotency_key);
+  if (!idem.ok) return idem;
+  return { ok: true, report: { agent, statusCode, summary, link: link.link, question, idempotencyKey: idem.key } };
 }
 
 Deno.serve(async (request) => {
@@ -125,8 +137,8 @@ Deno.serve(async (request) => {
   });
 
   const body = await request.json().catch(() => null);
-  const checked = validate(body);
-  if (!checked.ok) return json({ error: checked.error }, 400);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "payload_invalide" }, 400);
+  const record = body as Record<string, unknown>;
 
   const { data: agent } = await supabase
     .from("agents")
@@ -135,6 +147,66 @@ Deno.serve(async (request) => {
     .eq("world_id", tokenRow.world_id)
     .maybeSingle();
   if (!agent || !agent.active) return json({ error: "agent_inconnu" }, 404);
+
+  const observedAt = new Date().toISOString();
+
+  if (record.type === "grok_reply") {
+    for (const key of Object.keys(record)) {
+      if (!GROK_KEYS.has(key) || FORBIDDEN_KEY.test(key)) return json({ error: "champ_interdit" }, 400);
+    }
+    if (agent.external_id !== GROK_BOT_ID && agent.id !== GROK_BOT_ID) return json({ error: "agent_interdit" }, 403);
+    const inReplyTo = typeof record.in_reply_to === "string" ? record.in_reply_to.trim() : "";
+    const text = typeof record.body === "string" ? record.body.trim() : "";
+    if (!UUID.test(inReplyTo)) return json({ error: "reponse_invalide" }, 400);
+    if (!text || text.length > 4000 || sensitive(text)) return json({ error: "corps_invalide" }, 400);
+    const { error } = await supabase.from("leo_messages").insert({
+      world_id: tokenRow.world_id,
+      target_agent_id: null,
+      target: "grok-bot",
+      kind: "grok_reply",
+      related_id: inReplyTo,
+      body: text,
+    });
+    if (error) return json({ error: "write_failed" }, 500);
+    await supabase.from("agent_tokens").update({ last_used_at: observedAt }).eq("id", tokenRow.id);
+    return json({ ok: true });
+  }
+
+  if (record.type === "validation") {
+    for (const key of Object.keys(record)) {
+      if (!VALIDATION_KEYS.has(key) || FORBIDDEN_KEY.test(key)) return json({ error: "champ_interdit" }, 400);
+    }
+    const payloadAgent = typeof record.agent === "string" ? record.agent.trim() : "";
+    if (payloadAgent !== agent.external_id && payloadAgent !== agent.id) return json({ error: "agent_interdit" }, 403);
+    const title = typeof record.title === "string" ? record.title.trim() : "";
+    const summary = typeof record.summary === "string" ? record.summary.trim() : "";
+    const kind = typeof record.kind === "string" ? record.kind.trim() : "";
+    if (!title || title.length > 160) return json({ error: "titre_invalide" }, 400);
+    if (!summary || summary.length > 500) return json({ error: "resume_invalide" }, 400);
+    if (!KINDS.has(kind)) return json({ error: "kind_invalide" }, 400);
+    if (sensitive(title) || sensitive(summary)) return json({ error: "donnee_sensible" }, 400);
+    const link = parseLink(record.link);
+    if (!link.ok) return json({ error: link.error }, 400);
+    const { data: inserted, error } = await supabase
+      .from("validations")
+      .insert({
+        world_id: tokenRow.world_id,
+        agent_id: agent.id,
+        title,
+        summary,
+        link: link.link,
+        kind,
+        status: "pending",
+      })
+      .select("id")
+      .single();
+    if (error) return json({ error: "write_failed" }, 500);
+    await supabase.from("agent_tokens").update({ last_used_at: observedAt }).eq("id", tokenRow.id);
+    return json({ ok: true, id: inserted?.id ?? null });
+  }
+
+  const checked = validateStatus(record);
+  if (!checked.ok) return json({ error: checked.error }, 400);
   if (checked.report.agent !== agent.external_id && checked.report.agent !== agent.id) {
     return json({ error: "agent_interdit" }, 403);
   }
@@ -149,13 +221,18 @@ Deno.serve(async (request) => {
     if (existing) return json({ ok: true, deduplicated: true });
   }
 
-  const observedAt = new Date().toISOString();
+  const question =
+    checked.report.statusCode === "needs_input"
+      ? checked.report.question || checked.report.summary
+      : checked.report.question;
+
   const { error: stateError } = await supabase.from("agent_state").upsert({
     agent_id: agent.id,
     world_id: tokenRow.world_id,
     status: checked.report.statusCode,
     needs_input: checked.report.statusCode === "needs_input",
     summary: checked.report.summary,
+    question,
     reason: checked.report.statusCode === "needs_input" ? "validation" : "",
     source: "agent-token",
     link: checked.report.link,
@@ -182,6 +259,7 @@ Deno.serve(async (request) => {
     payload: {
       status: checked.report.statusCode,
       summary: checked.report.summary,
+      question,
       link: checked.report.link,
     },
     source: "agent-token",

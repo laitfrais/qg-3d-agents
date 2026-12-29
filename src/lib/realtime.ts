@@ -2,7 +2,7 @@
 
 import { useQgStore } from "./store";
 import { normalizeStatus } from "./status";
-import type { ActivityEvent, AgentRecord, AgentStateRecord, ChatMessage, ValidationItem } from "./types";
+import type { ActivityEvent, AgentRecord, AgentStateRecord, ChatMessage, LeoMessage, ValidationItem } from "./types";
 
 type WorldPayload = {
   demo: boolean;
@@ -12,6 +12,7 @@ type WorldPayload = {
   messages: ChatMessage[];
   events: ActivityEvent[];
   validations: ValidationItem[];
+  leoMessages: LeoMessage[];
   liveData: Record<string, Record<string, unknown>>;
   error?: string;
 };
@@ -25,6 +26,7 @@ function mapState(row: Record<string, unknown>): AgentStateRecord {
     reason: String(row.reason ?? ""),
     source: String(row.source ?? ""),
     link: typeof row.link === "string" ? row.link : null,
+    question: typeof row.question === "string" && row.question.trim() ? row.question : null,
     observedAt: String(row.observed_at ?? row.observedAt ?? new Date().toISOString()),
     expiresAt: row.expires_at ? String(row.expires_at) : row.expiresAt ? String(row.expiresAt) : null,
     seenAt: row.seen_at ? String(row.seen_at) : row.seenAt ? String(row.seenAt) : null,

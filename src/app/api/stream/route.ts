@@ -39,8 +39,13 @@ export async function GET(request: Request) {
         )
         .on(
           "postgres_changes",
-          { event: "*", schema: "public", table: "agent_validations", filter: `world_id=eq.${worldId}` },
+          { event: "*", schema: "public", table: "validations", filter: `world_id=eq.${worldId}` },
           () => send("refresh", { reason: "validation" }),
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "leo_messages", filter: `world_id=eq.${worldId}` },
+          () => send("refresh", { reason: "leo_message" }),
         )
         .on(
           "postgres_changes",

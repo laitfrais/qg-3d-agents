@@ -1,4 +1,4 @@
-import { DESK_BY_ID, BREAK_SPOTS, MAILBOXES, MEETING_SLOTS, type StandSlot } from "./office-plan";
+import { DESK_BY_ID, BREAK_SPOTS, MAILBOXES, MEETING_SLOTS, SPEAK_SLOT, WAIT_SLOTS, type StandSlot } from "./office-plan";
 import { findPath } from "./pathfinding";
 import { getNpcAction } from "./npc-actions";
 import { SEED_WORLD } from "./seed-world";
@@ -27,6 +27,7 @@ export type AgentRuntime = {
 export type LiveView = {
   status: AgentStatus;
   observedAt: string;
+  needsInput: boolean;
 };
 
 export type MeetingState = {
@@ -59,6 +60,7 @@ let liveReader: (id: string) => LiveView = (id) => {
   return {
     status: state?.status ?? "waiting_work",
     observedAt: state?.observedAt ?? new Date().toISOString(),
+    needsInput: Boolean(state?.needsInput),
   };
 };
 
@@ -339,6 +341,32 @@ function decide(runtime: AgentRuntime, nowMs: number, clock: Date) {
     return;
   }
 
+  if (runtime.id === HECTOR_ID && hectorErrand) return;
+  if (runtime.id === HECTOR_ID) {
+    if (runtime.activity !== "desk") sendToDesk(runtime);
+    else if (runtime.pose !== "walk" && runtime.pose !== "sit") sendToDesk(runtime);
+    runtime.visible = true;
+    return;
+  }
+
+  const liveNow = liveReader(runtime.id);
+  const stillWaiting = liveNow.needsInput && answered.get(runtime.id) !== liveNow.observedAt;
+  if (stillWaiting) {
+    const index = Math.max(0, waitQueue.indexOf(runtime.id));
+    const slot = index === 0 ? SPEAK_SLOT : (WAIT_SLOTS[index - 1] ?? WAIT_SLOTS[WAIT_SLOTS.length - 1]);
+    const activity = index === 0 ? "speaking" : "waiting";
+    if (runtime.activity !== activity || runtime.slotId !== slot.id) {
+      sendToSlot(runtime, slot, activity, "?");
+    }
+    runtime.visible = true;
+    return;
+  }
+
+  if (runtime.activity === "waiting" || runtime.activity === "speaking") {
+    sendToDesk(runtime);
+    return;
+  }
+
   if (isLiveOverride(status)) {
     if (runtime.activity !== "desk" || runtime.pose === "walk") sendToDesk(runtime);
     runtime.visible = true;
@@ -383,18 +411,96 @@ function decide(runtime: AgentRuntime, nowMs: number, clock: Date) {
   }
 }
 
+const waitQueue: string[] = [];
+const answered = new Map<string, string>();
+const HECTOR_ID = "e8647bea-acaa-48eb-b05f-8ce95ced5caa";
+let hectorErrand: { targetId: string; phase: "go" | "hold" | "back"; until: number } | null = null;
+
+function syncWaitQueue() {
+  for (const agent of SEED_WORLD.agents) {
+    const live = liveReader(agent.id);
+    const waiting = live.needsInput && answered.get(agent.id) !== live.observedAt;
+    const index = waitQueue.indexOf(agent.id);
+    if (waiting && index < 0) waitQueue.push(agent.id);
+    if (!waiting && index >= 0) waitQueue.splice(index, 1);
+  }
+}
+
+export function waitingAgentIds(): string[] {
+  syncWaitQueue();
+  return [...waitQueue];
+}
+
+export function speakerAgentId(): string | null {
+  syncWaitQueue();
+  return waitQueue[0] ?? null;
+}
+
+export function markAnswered(agentId: string) {
+  const live = liveReader(agentId);
+  answered.set(agentId, live.observedAt);
+  const index = waitQueue.indexOf(agentId);
+  if (index >= 0) waitQueue.splice(index, 1);
+}
+
+export function localReplyNote(agentId: string): string | null {
+  const live = liveReader(agentId);
+  return answered.get(agentId) === live.observedAt ? "réponse transmise" : null;
+}
+
+export function startHectorErrand(targetId: string) {
+  if (!targetId || targetId === HECTOR_ID) return;
+  hectorErrand = { targetId, phase: "go", until: 0 };
+}
+
+function tickHector(nowMs: number) {
+  if (!hectorErrand) return;
+  const runtime = ensureRuntime(HECTOR_ID);
+  if (hectorErrand.phase === "go") {
+    const goal = deskGoal(hectorErrand.targetId);
+    if (!goal) {
+      hectorErrand = null;
+      return;
+    }
+    if (runtime.activity !== "errand" || runtime.slotId !== `errand-${hectorErrand.targetId}`) {
+      sendToSlot(
+        runtime,
+        { id: `errand-${hectorErrand.targetId}`, x: goal.x + 0.75, z: goal.z + 0.35, yaw: goal.yaw },
+        "errand",
+        "consigne de Léo",
+      );
+    }
+    if (runtime.pose !== "walk" && Math.hypot(runtime.x - (goal.x + 0.75), runtime.z - (goal.z + 0.35)) < 0.45) {
+      hectorErrand = { ...hectorErrand, phase: "hold", until: nowMs + 3500 };
+      runtime.badge = "consigne de Léo";
+    }
+    return;
+  }
+  if (hectorErrand.phase === "hold") {
+    runtime.badge = "consigne de Léo";
+    if (nowMs >= hectorErrand.until) hectorErrand = { ...hectorErrand, phase: "back", until: 0 };
+    return;
+  }
+  if (runtime.activity !== "desk" || runtime.pose === "walk") sendToDesk(runtime);
+  if (runtime.pose === "sit") hectorErrand = null;
+}
+
 let lastDecide = 0;
 
 export function tickOffice(dt: number, nowMs = Date.now()) {
   initOfficeSim();
   const clock = new Date(nowMs);
   const shouldDecide = nowMs - lastDecide > 400;
-  if (shouldDecide) lastDecide = nowMs;
+  if (shouldDecide) {
+    lastDecide = nowMs;
+    syncWaitQueue();
+  }
   for (const agent of SEED_WORLD.agents) {
     const runtime = ensureRuntime(agent.id);
     if (shouldDecide) decide(runtime, nowMs, clock);
     if (runtime.pose === "walk") followPath(runtime, dt);
   }
+  if (shouldDecide) tickHector(nowMs);
 }
 
 export function walkPhase(runtime: AgentRuntime): number {

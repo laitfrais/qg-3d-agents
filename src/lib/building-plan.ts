@@ -68,40 +68,42 @@ export const WALLS: WallSeg[] = [
   wall("outer-n", -27, -20.5, 27, -20.5, true),
   wall("outer-w", -27, -20.5, -27, 20.5, true),
   wall("outer-e", 27, -20.5, 27, 20.5, true),
-  wall("outer-s-w-a", -27, 20.5, -20.9, 20.5, true),
-  wall("outer-s-w-b", -19.1, 20.5, -13, 20.5, true),
-  wall("outer-s-e", 13, 20.5, 27, 20.5, true),
+  wall("outer-s", -27, 20.5, 27, 20.5, true),
 
-  wall("inner-w-a", -13, -8.5, -13, -3.0),
-  wall("inner-w-b", -13, -1.2, -13, 6.8),
-  wall("inner-w-c", -13, 8.6, -13, 20.5),
-  wall("inner-e-a", 13, -8.5, 13, -3.0),
-  wall("inner-e-b", 13, -1.2, 13, 6.8),
-  wall("inner-e-c", 13, 8.6, 13, 20.5),
-  wall("inner-n-a", -13, -8.5, -1.0, -8.5),
-  wall("inner-n-b", 1.0, -8.5, 13, -8.5),
+  wall("vilaoui-e", -8.3, -20.5, -8.3, -8.5),
+  wall("vilaoui-s-a", -27, -8.5, -19.2, -8.5),
+  wall("vilaoui-s-b", -17.2, -8.5, -8.3, -8.5),
 
-  wall("west-recep-a", -27, 11, -20.9, 11),
-  wall("west-recep-b", -19.1, 11, -13, 11),
-  wall("east-split-a", 13, 1, 19.1, 1),
-  wall("east-split-b", 20.9, 1, 27, 1),
+  wall("bedrock-w", 8.3, -20.5, 8.3, -8.5),
+  wall("bedrock-s-a", 8.3, -8.5, 16.2, -8.5),
+  wall("bedrock-s-b", 18.2, -8.5, 27, -8.5),
 
-  wall("north-meet-a", 4.5, -20.5, 4.5, -15.4),
-  wall("north-meet-b", 4.5, -13.6, 4.5, -8.5),
+  wall("dir-n-a", -27, -5.5, -19.2, -5.5),
+  wall("dir-n-b", -17.2, -5.5, -8.3, -5.5),
+  wall("dir-e-a", -8.3, -5.5, -8.3, -1.1),
+  wall("dir-e-b", -8.3, 0.9, -8.3, 5.5),
+  wall("dir-s-a", -27, 5.5, -19.2, 5.5),
+  wall("dir-s-b", -17.2, 5.5, -8.3, 5.5),
 
-  wall("join-w-a", -13, -20.5, -13, -16.2),
-  wall("join-w-b", -13, -13.8, -13, -8.5),
-  wall("join-e-a", 13, -20.5, 13, -16.2),
-  wall("join-e-b", 13, -13.8, 13, -8.5),
+  wall("leo-n", -8.3, -5.5, 8.3, -5.5),
+  wall("leo-s-a", -8.3, 5.5, -1.1, 5.5),
+  wall("leo-s-b", 1.1, 5.5, 8.3, 5.5),
+  wall("leo-e-a", 8.3, -5.5, 8.3, -1.1),
+  wall("leo-e-b", 8.3, 0.9, 8.3, 5.5),
+
+  wall("java-n-a", 8.3, -5.5, 16.2, -5.5),
+  wall("java-n-b", 18.2, -5.5, 27, -5.5),
+  wall("java-s-a", 8.3, 5.5, 16.2, 5.5),
+  wall("java-s-b", 18.2, 5.5, 27, 5.5),
+
+  wall("recube-n-a", -18, 11.1, -1.1, 11.1),
+  wall("recube-n-b", 1.1, 11.1, 18, 11.1),
+  wall("recube-w", -18, 11.1, -18, 20.5),
+  wall("recube-e", 18, 11.1, 18, 20.5),
 ];
 
 export const WALK_RECTS: WalkRect[] = [
-  { id: "west-wing", minX: -26.7, maxX: -12.55, minZ: -20.2, maxZ: 20.2 },
-  { id: "east-wing", minX: 12.55, maxX: 26.7, minZ: -20.2, maxZ: 20.2 },
-  { id: "north-bar", minX: -13.4, maxX: 13.4, minZ: -20.2, maxZ: -8.05 },
-  { id: "courtyard", minX: -13.4, maxX: 13.4, minZ: -8.95, maxZ: 22.2 },
-  { id: "south-apron", minX: -26.5, maxX: -12.55, minZ: 20.2, maxZ: 22.0 },
-  { id: "door-s", minX: -20.9, maxX: -19.1, minZ: 20.1, maxZ: 21.2 },
+  { id: "interior", minX: -26.6, maxX: 26.6, minZ: -20.1, maxZ: 20.1 },
 ];
 
 export const ISLAND = {
@@ -133,31 +135,54 @@ export function pointWalkableBase(x: number, z: number): boolean {
 }
 
 export const ZONE_BOUNDS: Record<string, WalkRect> = {
-  vilaoui: { id: "vilaoui", minX: -26.7, maxX: -13.2, minZ: -20.2, maxZ: 11 },
-  recube: { id: "recube", minX: 13.2, maxX: 26.7, minZ: -20.2, maxZ: 1 },
-  reception: { id: "reception", minX: -26.7, maxX: -13.2, minZ: 11, maxZ: 20.2 },
-  kitchen: { id: "kitchen", minX: 13.2, maxX: 26.7, minZ: 1, maxZ: 20.2 },
-  direction: { id: "direction", minX: -12.8, maxX: 4.5, minZ: -20.2, maxZ: -8.7 },
-  meeting: { id: "meeting", minX: 4.5, maxX: 12.8, minZ: -20.2, maxZ: -8.7 },
-  courtyard: { id: "courtyard", minX: -12.7, maxX: 12.7, minZ: -8.2, maxZ: 22.2 },
+  leo: { id: "leo", minX: -8.1, maxX: 8.1, minZ: -5.3, maxZ: 5.3 },
+  waiting: { id: "waiting", minX: -5, maxX: 5, minZ: 5.7, maxZ: 10.4 },
+  direction: { id: "direction", minX: -26.6, maxX: -8.5, minZ: -5.3, maxZ: 5.3 },
+  vilaoui: { id: "vilaoui", minX: -26.6, maxX: -8.5, minZ: -20.1, maxZ: -8.7 },
+  bedrock: { id: "bedrock", minX: 8.5, maxX: 26.6, minZ: -20.1, maxZ: -8.7 },
+  palajava: { id: "palajava", minX: 8.5, maxX: 26.6, minZ: -5.3, maxZ: 5.3 },
+  recube: { id: "recube", minX: -17.8, maxX: 17.8, minZ: 11.3, maxZ: 20.1 },
+  corridor: { id: "corridor", minX: -26.6, maxX: 26.6, minZ: -8.3, maxZ: 10.9 },
 };
 
 export const ZONE_LABELS: Record<string, string> = {
-  direction: "Direction",
-  vilaoui: "Aile Vilaoui",
-  recube: "Aile Recube",
-  meeting: "Salle de réunion",
-  kitchen: "Cuisine & café",
-  reception: "Accueil",
-  courtyard: "Cour",
+  leo: "Bureau de Léo",
+  direction: "Antichambre Direction",
+  bedrock: "Salle Bedrock",
+  palajava: "Salle PalaJava",
+  recube: "Salle Recube",
+  vilaoui: "Salle Vilaoui",
+  corridor: "Couloir",
 };
 
 export const ZONE_FOCUS: Record<string, { x: number; z: number }> = {
-  vilaoui: { x: -20, z: -4 },
-  recube: { x: 20, z: -10 },
-  reception: { x: -20, z: 15.5 },
-  kitchen: { x: 20, z: 10 },
-  direction: { x: -4.2, z: -14.5 },
-  meeting: { x: 8.6, z: -14.5 },
-  courtyard: { x: 0, z: 6 },
+  overview: { x: 0, z: 0 },
+  leo: { x: 0, z: 1.2 },
+  waiting: { x: 0, z: 7.6 },
+  direction: { x: -17.2, z: 0 },
+  vilaoui: { x: -17.4, z: -14.2 },
+  bedrock: { x: 17.4, z: -14.2 },
+  palajava: { x: 17.4, z: 0 },
+  recube: { x: 0, z: 15.6 },
+  corridor: { x: 0, z: 8 },
+};
+
+export const ROOM_KEYS: Record<string, string> = {
+  "0": "overview",
+  "1": "leo",
+  "2": "direction",
+  "3": "bedrock",
+  "4": "palajava",
+  "5": "recube",
+  "6": "vilaoui",
+};
+
+export const ROOM_STYLE: Record<string, { floor: string; accent: string; light: string }> = {
+  leo: { floor: "#3f3428", accent: "#d6b25e", light: "#ffe2b0" },
+  direction: { floor: "#2c3344", accent: "#94a3b8", light: "#dbe4f0" },
+  vilaoui: { floor: "#1e1b4b", accent: "#818cf8", light: "#c7d2fe" },
+  bedrock: { floor: "#1f3a34", accent: "#34d399", light: "#bbf7d0" },
+  palajava: { floor: "#3b2a1a", accent: "#f59e0b", light: "#fde68a" },
+  recube: { floor: "#2e1065", accent: "#7c3aed", light: "#ddd6fe" },
+  corridor: { floor: "#3a342c", accent: "#a8a29e", light: "#f5f5f4" },
 };

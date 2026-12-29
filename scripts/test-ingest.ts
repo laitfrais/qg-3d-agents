@@ -1,4 +1,4 @@
-import { validateIngestPayload } from "../src/lib/ingest-validate";
+import { validateGrokReplyPayload, validateIngestPayload, validateValidationPayload } from "../src/lib/ingest-validate";
 
 const agent = "2e36ed18-c678-49af-abfd-0f3b8cd7c392";
 const failures: string[] = [];
@@ -45,8 +45,54 @@ expect(
   validateIngestPayload({ agent: "bertrand", status: "Absent", summary: "Parti" }).ok === false,
 );
 
+const withQuestion = validateIngestPayload({
+  agent,
+  status: "Attend ta validation",
+  summary: "Document prêt",
+  question: "Tu valides la version courte ?",
+});
+expect("accepte une question orale", withQuestion.ok === true && withQuestion.ok && withQuestion.report.question === "Tu valides la version courte ?");
+
+expect(
+  "refuse une question trop longue",
+  validateIngestPayload({
+    agent,
+    status: "Attend ta validation",
+    summary: "Document prêt",
+    question: "x".repeat(501),
+  }).ok === false,
+);
+
+const dossier = validateValidationPayload({
+  type: "validation",
+  agent,
+  title: "Facture mars",
+  summary: "Facture prestataire à relire.",
+  kind: "facture",
+  link: "https://example.com/facture",
+});
+expect("accepte un dossier", dossier.ok === true);
+
+expect(
+  "refuse un kind inconnu",
+  validateValidationPayload({
+    type: "validation",
+    agent,
+    title: "Note",
+    summary: "À relire",
+    kind: "salaire",
+  }).ok === false,
+);
+
+const grok = validateGrokReplyPayload({
+  type: "grok_reply",
+  in_reply_to: "70db99e2-8381-45a5-8a2c-166aba0f54ec",
+  body: "Bien reçu.",
+});
+expect("accepte une réponse Grok Bot", grok.ok === true);
+
 if (failures.length > 0) {
   console.error(JSON.stringify({ failures }, null, 2));
   process.exit(1);
 }
-console.log(JSON.stringify({ ok: true, checks: 7 }));
+console.log(JSON.stringify({ ok: true, checks: 12 }));

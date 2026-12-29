@@ -23,18 +23,19 @@ export type DisplayStatus =
   | "error";
 
 export const ZONE_IDS = [
-  "vilaoui",
-  "recube",
+  "leo",
+  "waiting",
   "direction",
-  "meeting",
-  "kitchen",
-  "reception",
-  "courtyard",
+  "vilaoui",
+  "bedrock",
+  "palajava",
+  "recube",
+  "corridor",
 ] as const;
 
 export type ZoneId = (typeof ZONE_IDS)[number];
 
-export type HairStyle = "short" | "long" | "bun" | "curly" | "bald" | "mohawk" | "wavy";
+export type HairStyle = "short" | "long" | "bun" | "curly" | "bald" | "mohawk" | "wavy" | "ponytail" | "slick" | "bob" | "afro";
 export type BeardStyle = "none" | "stubble" | "full" | "goatee";
 export type GlassesStyle = "none" | "round" | "square";
 export type Headwear = "none" | "cap" | "beanie" | "headphones" | "beret";
@@ -50,6 +51,10 @@ export type AvatarLook = {
   pants: string;
   shoes: string;
   accent: string;
+  jacket?: string;
+  inner?: string;
+  tie?: string;
+  temples?: string;
 };
 
 export type AgentRecord = {
@@ -63,6 +68,7 @@ export type AgentRecord = {
   zoneId: ZoneId;
   deskSlot: string;
   look: AvatarLook;
+  hidden?: boolean;
 };
 
 export type AgentStateRecord = {
@@ -73,6 +79,7 @@ export type AgentStateRecord = {
   reason: string;
   source: string;
   link: string | null;
+  question: string | null;
   observedAt: string;
   expiresAt: string | null;
   seenAt: string | null;
@@ -130,9 +137,25 @@ export type ActivityEvent = {
 export type ValidationItem = {
   id: string;
   agentId: string;
+  title: string;
   summary: string;
   link: string | null;
+  kind: "mail" | "facture" | "document" | "autre";
+  status: "pending" | "approved" | "rejected" | "changes_requested";
+  leoComment: string;
   createdAt: string;
+  decidedAt: string | null;
+};
+
+export type LeoMessage = {
+  id: string;
+  targetAgentId: string | null;
+  target: string | null;
+  kind: "answer" | "validation_decision" | "instruction" | "chat" | "grok_reply";
+  relatedId: string | null;
+  body: string;
+  createdAt: string;
+  deliveredAt: string | null;
 };
 
 export type WorldSeed = {

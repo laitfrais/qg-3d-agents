@@ -1,10 +1,8 @@
 import type { AvatarLook } from "./types";
 
-const SKINS = ["#f1c7a8", "#e0ac84", "#c68642", "#8d5524", "#f6d7c3", "#a86b45"];
-
 function look(partial: Partial<AvatarLook> & Pick<AvatarLook, "shirt" | "hairStyle">): AvatarLook {
   return {
-    skin: partial.skin ?? SKINS[0],
+    skin: partial.skin ?? "#e0ac84",
     hair: partial.hair ?? "#2b2118",
     hairStyle: partial.hairStyle,
     beard: partial.beard ?? "none",
@@ -14,101 +12,142 @@ function look(partial: Partial<AvatarLook> & Pick<AvatarLook, "shirt" | "hairSty
     pants: partial.pants ?? "#243044",
     shoes: partial.shoes ?? "#1a1a1a",
     accent: partial.accent ?? "#d9e4f5",
+    jacket: partial.jacket,
+    inner: partial.inner,
+    tie: partial.tie,
+    temples: partial.temples,
   };
 }
 
-/** Distinct low-poly looks keyed by agent external id. */
+/** Looks calés sur les portraits publics 512×512. */
 export const AVATAR_LOOKS: Record<string, AvatarLook> = {
   "2e36ed18-c678-49af-abfd-0f3b8cd7c392": look({
-    skin: SKINS[0],
-    hair: "#2a211c",
-    hairStyle: "short",
-    beard: "stubble",
-    shirt: "#1f2a44",
-    glasses: "square",
-    accent: "#c9a227",
+    skin: "#e8b896",
+    hair: "#3a2c24",
+    temples: "#8a8178",
+    hairStyle: "slick",
+    shirt: "#1c2a4a",
+    jacket: "#1c2a4a",
+    inner: "#f4f1ea",
+    tie: "#7a1f2b",
+    pants: "#1a2233",
   }),
   "e8647bea-acaa-48eb-b05f-8ce95ced5caa": look({
-    skin: SKINS[1],
-    hair: "#1c1c1c",
-    hairStyle: "wavy",
-    shirt: "#2f5d73",
-    headwear: "headphones",
-    accent: "#d9e4f5",
-  }),
-  "dba180a7-e6d8-4653-b740-e148a96ecdfe": look({
-    skin: SKINS[4],
-    hair: "#6a4a32",
-    hairStyle: "bun",
-    shirt: "#3c4f3a",
-    glasses: "round",
-    accent: "#e8d7b0",
-  }),
-  "c4798fbc-4c96-4a5b-b80a-b00b29f3ab5e": look({
-    skin: SKINS[0],
-    hair: "#4a3728",
-    hairStyle: "short",
-    beard: "goatee",
-    shirt: "#3d6b8c",
-    glasses: "round",
-  }),
-  "0c082bc7-ce81-42f6-966f-d9c725349912": look({
-    skin: SKINS[4],
-    hair: "#3b2416",
-    hairStyle: "bun",
-    shirt: "#6b4c7a",
-    glasses: "square",
-  }),
-  "a853968a-5872-4e92-9c78-7a6941aff3dc": look({
-    skin: SKINS[1],
-    hair: "#8a3b4a",
-    hairStyle: "long",
-    shirt: "#2f6f4e",
-    headwear: "beret",
-  }),
-  "5a8272ec-a110-40c8-af76-9085e0e711ec": look({
-    skin: SKINS[3],
-    hair: "#1a120c",
-    hairStyle: "long",
-    shirt: "#355c7d",
-    glasses: "round",
-  }),
-  "db0ed474-4b3e-4228-961a-93062a72d4d1": look({
-    skin: SKINS[2],
-    hair: "#0f0f0f",
-    hairStyle: "short",
-    beard: "stubble",
-    shirt: "#3f6b5a",
-    headwear: "beanie",
-  }),
-  "e5e6ef64-7976-4b58-9c75-ecc9ea077e87": look({
-    skin: SKINS[1],
-    hair: "#2a241c",
-    hairStyle: "short",
-    beard: "goatee",
-    shirt: "#8a3b2a",
-    headwear: "cap",
-  }),
-  "8e3ea70e-e41f-4f03-8367-e9f5b3c6dc93": look({
-    skin: SKINS[0],
-    hair: "#6a3a28",
-    hairStyle: "wavy",
-    shirt: "#c46b4a",
-    glasses: "round",
-  }),
-  "8b636d3c-aa2f-45f0-8b7f-85970a260710": look({
-    skin: SKINS[2],
+    skin: "#8d5a3c",
     hair: "#141414",
     hairStyle: "short",
+    shirt: "#9ec4e6",
+    headwear: "headphones",
+    pants: "#2a3344",
+  }),
+  "dba180a7-e6d8-4653-b740-e148a96ecdfe": look({
+    skin: "#f0c7a8",
+    hair: "#8a4b32",
+    hairStyle: "bob",
+    shirt: "#c4a484",
+    jacket: "#c4a484",
+    inner: "#f3ead8",
+    glasses: "round",
+    pants: "#3f3a36",
+    accent: "#d4af67",
+  }),
+  "c4798fbc-4c96-4a5b-b80a-b00b29f3ab5e": look({
+    skin: "#6b3f2a",
+    hair: "#1a120c",
+    hairStyle: "short",
     beard: "full",
-    shirt: "#2c4a5e",
+    shirt: "#d4a017",
+    jacket: "#d4a017",
+    inner: "#f7f4ee",
+    pants: "#3a3228",
+  }),
+  "0c082bc7-ce81-42f6-966f-d9c725349912": look({
+    skin: "#d7b08a",
+    hair: "#1c1410",
+    hairStyle: "bun",
+    shirt: "#2c3330",
+    jacket: "#2c3330",
+    inner: "#1f4d38",
+    pants: "#24282c",
+  }),
+  "a853968a-5872-4e92-9c78-7a6941aff3dc": look({
+    skin: "#f0c2a0",
+    hair: "#2f8f8a",
+    hairStyle: "short",
+    shirt: "#c45c32",
+    inner: "#f7f4ee",
+    headwear: "headphones",
+    pants: "#3a4450",
+    accent: "#f4f1ea",
+  }),
+  "5a8272ec-a110-40c8-af76-9085e0e711ec": look({
+    skin: "#6b3f2a",
+    hair: "#1a100c",
+    hairStyle: "afro",
+    shirt: "#3d5c80",
+    jacket: "#3d5c80",
+    inner: "#f3ead8",
+    pants: "#2a3140",
+    accent: "#7a1f2b",
+  }),
+  "db0ed474-4b3e-4228-961a-93062a72d4d1": look({
+    skin: "#e0b089",
+    hair: "#8a6240",
+    hairStyle: "wavy",
+    beard: "stubble",
+    shirt: "#2f5d45",
+    pants: "#2c3330",
+  }),
+  "e5e6ef64-7976-4b58-9c75-ecc9ea077e87": look({
+    skin: "#c6865a",
+    hair: "#2a1c14",
+    hairStyle: "curly",
+    beard: "stubble",
+    shirt: "#8a3b2a",
+    jacket: "#8a3b2a",
+    inner: "#8b9098",
+    pants: "#3a3330",
+  }),
+  "8e3ea70e-e41f-4f03-8367-e9f5b3c6dc93": look({
+    skin: "#f3c7a4",
+    hair: "#d7b07a",
+    hairStyle: "ponytail",
+    shirt: "#e07a45",
+    pants: "#3d4450",
+  }),
+  "8b636d3c-aa2f-45f0-8b7f-85970a260710": look({
+    skin: "#a56b45",
+    hair: "#1c1c1c",
+    hairStyle: "short",
+    shirt: "#243656",
+    jacket: "#243656",
+    inner: "#3a3f46",
     glasses: "square",
+    pants: "#2a3140",
   }),
 };
 
 export function lookFor(externalId: string): AvatarLook {
   return (
     AVATAR_LOOKS[externalId] ??
-    look({ skin: SKINS[0], hairStyle: "short", shirt: "#3d5270" })
+    look({ skin: "#e0ac84", hairStyle: "short", shirt: "#3d5270" })
   );
 }
+
+export const FEMALE_AGENTS = new Set([
+  "dba180a7-e6d8-4653-b740-e148a96ecdfe",
+  "0c082bc7-ce81-42f6-966f-d9c725349912",
+  "a853968a-5872-4e92-9c78-7a6941aff3dc",
+  "5a8272ec-a110-40c8-af76-9085e0e711ec",
+  "8e3ea70e-e41f-4f03-8367-e9f5b3c6dc93",
+]);
+
+export const LEO_LOOK: AvatarLook = look({
+  skin: "#e2b48a",
+  hair: "#2c241c",
+  hairStyle: "short",
+  shirt: "#243656",
+  jacket: "#243656",
+  inner: "#eef2f6",
+  pants: "#1f2937",
+});

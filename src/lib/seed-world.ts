@@ -1,4 +1,5 @@
 import { lookFor } from "./avatar-looks";
+import { AVATAR_PUBLIC_BASE } from "./ids";
 import { DESKS } from "./office-plan";
 import type {
   AgentRecord,
@@ -36,8 +37,8 @@ const AGENT_SEEDS: AgentSeed[] = [
     name: "Hector",
     roleLabel: "Mails, Slack et agenda, préparation des réunions, revue de la semaine",
     shortRole: "Assistant",
-    zoneId: "direction",
-    deskSlot: "direction-02",
+    zoneId: "leo",
+    deskSlot: "leo-hector",
     status: "waiting_work",
     summary: "Disponible pour caler l'agenda et préparer une réunion.",
   },
@@ -46,8 +47,8 @@ const AGENT_SEEDS: AgentSeed[] = [
     name: "Sylvie",
     roleLabel: "Comptabilité Vilaoui et Recube",
     shortRole: "Compta",
-    zoneId: "direction",
-    deskSlot: "direction-03",
+    zoneId: "vilaoui",
+    deskSlot: "vilaoui-04",
     status: "working",
     summary: "Met à jour la synthèse comptable du mois.",
   },
@@ -106,8 +107,8 @@ const AGENT_SEEDS: AgentSeed[] = [
     name: "Julien",
     roleLabel: "Chef de projet NationsGlory Bedrock",
     shortRole: "CP NGBedrock",
-    zoneId: "recube",
-    deskSlot: "recube-ng-01",
+    zoneId: "bedrock",
+    deskSlot: "bedrock-ng-01",
     status: "working",
     summary: "Suit le lot NationsGlory Bedrock.",
   },
@@ -116,8 +117,8 @@ const AGENT_SEEDS: AgentSeed[] = [
     name: "Mathilde",
     roleLabel: "Cheffe de projet Paladium Bedrock",
     shortRole: "CP PalaBedrock",
-    zoneId: "recube",
-    deskSlot: "recube-pb-01",
+    zoneId: "bedrock",
+    deskSlot: "bedrock-pb-01",
     status: "needs_input",
     summary: "Attend ta validation sur le prochain jalon Paladium Bedrock.",
   },
@@ -126,12 +127,32 @@ const AGENT_SEEDS: AgentSeed[] = [
     name: "Thomas",
     roleLabel: "Chef de projet Paladium Java",
     shortRole: "CP PalaJava",
-    zoneId: "recube",
-    deskSlot: "recube-pj-01",
+    zoneId: "palajava",
+    deskSlot: "palajava-01",
     status: "done",
     summary: "A clos le point Paladium Java.",
   },
 ];
+
+const AVATAR_FILE: Record<string, string> = {
+  Bertrand: "bertrand",
+  Hector: "hector",
+  Sylvie: "sylvie",
+  Guèze: "gueze",
+  Caroline: "caroline",
+  Adèle: "adele",
+  Olivia: "olivia",
+  Rémi: "remi",
+  Julien: "julien",
+  Mathilde: "mathilde",
+  Thomas: "thomas",
+};
+
+export function avatarUrlFor(name: string): string | null {
+  const file = AVATAR_FILE[name];
+  if (!file) return null;
+  return `${AVATAR_PUBLIC_BASE}/${file}.png`;
+}
 
 function isoMinutesAgo(minutes: number): string {
   return new Date(Date.now() - minutes * 60_000).toISOString();
@@ -144,7 +165,7 @@ const agents: AgentRecord[] = AGENT_SEEDS.map((seed) => ({
   name: seed.name,
   roleLabel: seed.roleLabel,
   shortRole: seed.shortRole,
-  avatarUrl: null,
+  avatarUrl: avatarUrlFor(seed.name),
   zoneId: seed.zoneId,
   deskSlot: seed.deskSlot,
   look: lookFor(seed.externalId),
@@ -158,6 +179,7 @@ const states: AgentStateRecord[] = AGENT_SEEDS.map((seed, index) => ({
   reason: seed.status === "needs_input" ? "validation" : "",
   source: "seed",
   link: null,
+  question: seed.status === "needs_input" ? seed.summary : null,
   observedAt: isoMinutesAgo(seed.status === "done" ? 2 : 8 + index),
   expiresAt: null,
   seenAt: isoMinutesAgo(3),
@@ -203,11 +225,11 @@ const messages: ChatMessage[] = [
 ];
 
 const screens: ScreenRecord[] = [
-  { id: "scr-kpi", title: "KPI direction", kind: "kpi", zoneId: "direction", liveKey: "kpi:direction", x: -8.6, y: 1.8, z: -20.28, rotY: 0, width: 2.4, height: 1.35 },
-  { id: "scr-agenda", title: "Agenda réunion", kind: "agenda", zoneId: "meeting", liveKey: "agenda:main", x: 8.6, y: 1.8, z: -20.28, rotY: 0, width: 2.4, height: 1.35 },
-  { id: "scr-board", title: "Suivi Vilaoui", kind: "table", zoneId: "vilaoui", liveKey: "table:vilaoui", x: -26.78, y: 1.8, z: -8, rotY: Math.PI / 2, width: 2.2, height: 1.3 },
-  { id: "scr-table", title: "Priorités", kind: "table", zoneId: "direction", liveKey: "table:direction", x: 0, y: 1.8, z: -20.28, rotY: 0, width: 2.4, height: 1.35 },
-  { id: "scr-recube", title: "KPI Recube", kind: "kpi", zoneId: "recube", liveKey: "kpi:recube", x: 26.78, y: 1.8, z: -10, rotY: -Math.PI / 2, width: 2.2, height: 1.3 },
+  { id: "scr-kpi", title: "KPI direction", kind: "kpi", zoneId: "leo", liveKey: "kpi:direction", x: 3.2, y: 1.8, z: -5.28, rotY: 0, width: 2.2, height: 1.2 },
+  { id: "scr-agenda", title: "Agenda", kind: "agenda", zoneId: "direction", liveKey: "agenda:main", x: -17.4, y: 1.8, z: -5.28, rotY: 0, width: 2.2, height: 1.2 },
+  { id: "scr-board", title: "Suivi Vilaoui", kind: "table", zoneId: "vilaoui", liveKey: "table:vilaoui", x: -26.78, y: 1.8, z: -14.2, rotY: Math.PI / 2, width: 2.2, height: 1.3 },
+  { id: "scr-bedrock", title: "Projets Bedrock", kind: "table", zoneId: "bedrock", liveKey: "table:direction", x: 26.78, y: 1.8, z: -14.2, rotY: -Math.PI / 2, width: 2.2, height: 1.3 },
+  { id: "scr-recube", title: "KPI Recube", kind: "kpi", zoneId: "recube", liveKey: "kpi:recube", x: 0, y: 1.8, z: 20.28, rotY: Math.PI, width: 2.6, height: 1.35 },
 ];
 
 function history(base: number, drift: number): { t: string; value: number }[] {

@@ -6,6 +6,8 @@ Sans `SUPABASE_SERVICE_ROLE_KEY`, le front démarre en mode démo local et affic
 
 L'URL et la clé publishable du projet dédié sont dans `src/lib/supabase-public.ts`. La clé `service_role` reste uniquement côté serveur.
 
+L'interface 2D utilise shadcn/ui, lucide-react et un thème sombre. Les crédits des modèles 3D sont dans `CREDITS.md`. Le HUD propose un mode « Qualité basse ».
+
 ## Lancer en local
 
 ```bash
@@ -29,6 +31,7 @@ Appliquer les migrations dans cet ordre :
 2. `supabase/migrations/20261229100000_qg3d_harden.sql`
 3. `supabase/migrations/20261229110000_qg3d_team.sql`
 4. `supabase/migrations/20261229120000_qg3d_prod.sql`
+5. `supabase/migrations/20261229130000_qg3d_office.sql`
 
 La dernière migration est idempotente : colonnes `avatar_url` et `short_role`, historique des statuts, validations en attente, tokens hashés, limite de débit, lecture navigateur retirée. Les 11 agents sont réinsérés. Tant qu'un agent n'a pas envoyé de rapport, son statut reste Absent.
 
@@ -51,7 +54,7 @@ Les agents appellent `https://nzgjegjysjaxjxlomjxf.supabase.co/functions/v1/inge
 
 | Variable | Rôle |
 |---|---|
-| `SUPABASE_SERVICE_ROLE_KEY` | Lecture et écriture serveur. Jamais exposée au navigateur. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Lecture et écriture serveur. Jamais exposée au navigateur. Accepte l'ancien JWT `service_role` et le nouveau format `sb_secret_...`, passé tel quel à `createClient`. |
 
 L'application lit les statuts côté serveur, après la connexion Grok Bot, puis les pousse au navigateur. La clé publishable ne sert pas à lire les tables.
 
@@ -72,7 +75,19 @@ python3 scripts/qg-tokens.py --agent 2e36ed18-c678-49af-abfd-0f3b8cd7c392 --rota
 export QG_INGEST_URL=https://nzgjegjysjaxjxlomjxf.supabase.co/functions/v1/ingest
 export QG_AGENT_TOKEN=...
 python3 scripts/report.py --agent 2e36ed18-c678-49af-abfd-0f3b8cd7c392 --status "En cours" --summary "Brief du matin" --link "https://example.com/brief"
+python3 scripts/report.py --agent 0c082bc7-ce81-42f6-966f-d9c725349912 --status "Attend ta validation" --summary "Document prêt" --question "Tu valides la version courte ?"
+python3 scripts/report.py --agent 0c082bc7-ce81-42f6-966f-d9c725349912 --validation-title "Modèle interne" --validation-summary "Version courte à relire." --kind document --link "https://example.com/document"
+python3 scripts/report.py --grok-reply --in-reply-to MESSAGE_ID --body "Bien reçu."
 ```
+
+Actions ingest supplémentaires, même URL, token de l'agent :
+
+```json
+{"type":"validation","agent":"<uuid>","title":"Modèle interne","summary":"Version courte à relire.","kind":"document","link":"https://example.com/document"}
+{"type":"grok_reply","in_reply_to":"<leo_messages.id>","body":"Bien reçu."}
+```
+
+`grok_reply` exige le token dédié de Grok Bot (`70db99e2-8381-45a5-8a2c-166aba0f54ec`). Le champ `question` est optionnel, 500 caractères max.
 
 Le token peut aussi être dans `QG_AGENT_TOKEN_<ID>`, avec les tirets de l'UUID remplacés par des underscores.
 

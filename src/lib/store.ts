@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import { SEED_LEO_MESSAGES, SEED_VALIDATIONS } from "./seed-office";
 import { SEED_WORLD } from "./seed-world";
 import { isInternalSignal, parseSignal, signalIsFresh } from "./signals";
 import { effectiveLiveStatus, normalizeStatus } from "./status";
@@ -8,9 +9,11 @@ import {
   getContact,
   getMeeting,
   initOfficeSim,
+  markAnswered,
   setLiveReader,
   startContact,
   startGlobalMeeting,
+  startHectorErrand,
   startNpcAction,
 } from "./office-sim";
 import type {
@@ -19,6 +22,7 @@ import type {
   AgentStateRecord,
   AgentStatus,
   ChatMessage,
+  LeoMessage,
   ScreenRecord,
   ValidationItem,
   WorldSeed,
@@ -27,6 +31,7 @@ import type {
 const READ_KEY = "qg3d-read";
 
 type CameraMode = "aerial" | "fpv";
+type DeskPanel = "reply" | "validations" | "grok" | null;
 
 type QgState = {
   ready: boolean;
@@ -39,12 +44,15 @@ type QgState = {
   messages: Record<string, ChatMessage[]>;
   events: ActivityEvent[];
   validations: ValidationItem[];
+  leoMessages: LeoMessage[];
+  deskPanel: DeskPanel;
   screens: ScreenRecord[];
   liveData: WorldSeed["liveData"];
   metricHistory: WorldSeed["metricHistory"];
   selectedAgentId: string | null;
   selectedScreenId: string | null;
   cameraMode: CameraMode;
+  qualityLow: boolean;
   focusZone: string | null;
   paletteOpen: boolean;
   actionsOpen: boolean;
@@ -55,6 +63,7 @@ type QgState = {
   selectAgent: (id: string | null) => void;
   selectScreen: (id: string | null) => void;
   setCameraMode: (mode: CameraMode) => void;
+  setQualityLow: (low: boolean) => void;
   setFocusZone: (zone: string | null) => void;
   setPaletteOpen: (open: boolean) => void;
   setActionsOpen: (open: boolean) => void;
@@ -69,6 +78,7 @@ type QgState = {
     messages: ChatMessage[];
     events: ActivityEvent[];
     validations: ValidationItem[];
+    leoMessages: LeoMessage[];
     liveData: WorldSeed["liveData"];
   }) => void;
   setLoadError: (error: string | null) => void;
@@ -80,6 +90,10 @@ type QgState = {
   triggerAction: (agentId: string, type: string) => void;
   triggerMeeting: (reason: string) => void;
   bumpBanner: () => void;
+  openDesk: (panel: DeskPanel) => void;
+  answerSpeaker: (action: "approve" | "reject" | "answer", body: string) => Promise<void>;
+  decideValidation: (id: string, status: "approved" | "rejected" | "changes_requested", comment: string) => Promise<void>;
+  sendGrokChat: (body: string) => Promise<void>;
 };
 
 function loadReads(): Record<string, string> {
@@ -124,13 +138,16 @@ export const useQgStore = create<QgState>((set, get) => ({
   states: Object.fromEntries(SEED_WORLD.states.map((state) => [state.agentId, state])),
   messages: groupMessages(SEED_WORLD.messages),
   events: [],
-  validations: [],
+  validations: SEED_VALIDATIONS,
+  leoMessages: SEED_LEO_MESSAGES,
+  deskPanel: null,
   screens: SEED_WORLD.screens,
   liveData: SEED_WORLD.liveData,
   metricHistory: SEED_WORLD.metricHistory,
   selectedAgentId: null,
   selectedScreenId: null,
   cameraMode: "aerial",
+  qualityLow: false,
   focusZone: null,
   paletteOpen: false,
   actionsOpen: false,
@@ -145,6 +162,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       return {
         status: state?.status ?? "waiting_work",
         observedAt: state?.observedAt ?? new Date().toISOString(),
+        needsInput: Boolean(state?.needsInput || state?.status === "needs_input"),
       };
     });
     const reads = loadReads();
@@ -173,6 +191,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       messages: grouped,
       events: world.events,
       validations: world.validations,
+      leoMessages: world.leoMessages,
       liveData: world.demo ? world.liveData : world.liveData,
       metricHistory: world.demo ? SEED_WORLD.metricHistory : {},
       unread,
@@ -192,6 +211,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       messages: {},
       events: [],
       validations: [],
+      leoMessages: [],
       liveData: {},
       metricHistory: {},
     });
@@ -203,6 +223,7 @@ export const useQgStore = create<QgState>((set, get) => ({
   },
   selectScreen: (id) => set({ selectedScreenId: id }),
   setCameraMode: (mode) => set({ cameraMode: mode }),
+  setQualityLow: (low) => set({ qualityLow: low }),
   setFocusZone: (zone) => set({ focusZone: zone }),
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   setActionsOpen: (open) => set({ actionsOpen: open }),
@@ -257,6 +278,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       reason: status === "needs_input" ? "validation" : "",
       source: "demo",
       link: previous?.link ?? null,
+      question: status === "needs_input" ? (summary ?? previous?.question ?? previous?.summary ?? "") : previous?.question ?? null,
       observedAt: new Date().toISOString(),
       expiresAt: null,
       seenAt: new Date().toISOString(),
@@ -276,6 +298,7 @@ export const useQgStore = create<QgState>((set, get) => ({
     };
     get().ingestMessage(message, true);
     get().setAgentStatus(agentId, "working", "Traite ton message.");
+    startHectorErrand(agentId);
     window.setTimeout(() => {
       get().simulateReply(
         agentId,
@@ -311,6 +334,106 @@ export const useQgStore = create<QgState>((set, get) => ({
     set({ bannerTick: get().bannerTick + 1 });
   },
   bumpBanner: () => set({ bannerTick: get().bannerTick + 1 }),
+  openDesk: (panel) => set({ deskPanel: panel }),
+
+  answerSpeaker: async (action, body) => {
+    const { speakerAgentId } = await import("./office-sim");
+    const agentId = speakerAgentId();
+    if (!agentId) return;
+    const text = body.trim() || (action === "approve" ? "Validé." : action === "reject" ? "Refusé." : "");
+    if (!text) return;
+    const message: LeoMessage = {
+      id: `leo-${Date.now()}`,
+      targetAgentId: agentId,
+      target: null,
+      kind: "answer",
+      relatedId: null,
+      body: text,
+      createdAt: new Date().toISOString(),
+      deliveredAt: null,
+    };
+    if (!get().demoMode) {
+      const response = await fetch("/api/leo/reply", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId, action, body: text }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { id?: string };
+      if (data.id) message.id = data.id;
+    }
+    markAnswered(agentId);
+    startHectorErrand(agentId);
+    set({ leoMessages: [...get().leoMessages, message], deskPanel: "reply" });
+  },
+
+  decideValidation: async (id, status, comment) => {
+    const current = get().validations.find((item) => item.id === id);
+    if (!current) return;
+    const decidedAt = new Date().toISOString();
+    if (!get().demoMode) {
+      await fetch("/api/leo/validation", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id, status, comment }),
+      });
+    }
+    startHectorErrand(current.agentId);
+    const message: LeoMessage = {
+      id: `leo-val-${Date.now()}`,
+      targetAgentId: current.agentId,
+      target: null,
+      kind: "validation_decision",
+      relatedId: id,
+      body: comment.trim() || status,
+      createdAt: decidedAt,
+      deliveredAt: null,
+    };
+    set({
+      validations: get().validations.map((item) =>
+        item.id === id ? { ...item, status, leoComment: comment, decidedAt } : item,
+      ),
+      leoMessages: [...get().leoMessages, message],
+    });
+  },
+
+  sendGrokChat: async (body) => {
+    const text = body.trim();
+    if (!text) return;
+    const message: LeoMessage = {
+      id: `grok-${Date.now()}`,
+      targetAgentId: null,
+      target: "grok-bot",
+      kind: "chat",
+      relatedId: null,
+      body: text,
+      createdAt: new Date().toISOString(),
+      deliveredAt: null,
+    };
+    if (!get().demoMode) {
+      const response = await fetch("/api/leo/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ body: text }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { id?: string };
+      if (data.id) message.id = data.id;
+    } else {
+      window.setTimeout(() => {
+        const reply: LeoMessage = {
+          id: `grok-reply-${Date.now()}`,
+          targetAgentId: null,
+          target: "grok-bot",
+          kind: "grok_reply",
+          relatedId: message.id,
+          body: "Bien reçu. En production, la réponse arrive par le relais Grok Bot.",
+          createdAt: new Date().toISOString(),
+          deliveredAt: new Date().toISOString(),
+        };
+        useQgStore.setState({ leoMessages: [...useQgStore.getState().leoMessages, reply] });
+      }, 900);
+    }
+    set({ leoMessages: [...get().leoMessages, message] });
+  },
 }));
 
 export function displayStatusOf(agentId: string): ReturnType<typeof effectiveLiveStatus> | "absent" {

@@ -23,20 +23,29 @@ for (const agent of SEED_WORLD.agents) {
   }
 }
 
-const reception = DESK_BY_ID.get("reception-01");
-if (!reception) failures.push("missing reception desk");
+const start = DESK_BY_ID.get("vilaoui-02");
+if (!start) failures.push("missing vilaoui desk");
 
 for (const box of Object.values(MAILBOXES)) {
-  const from = reception ?? { seatX: -20, seatZ: 16 };
+  const from = start ?? { seatX: -17.4, seatZ: -15.8 };
   const path = findPath(from.seatX, from.seatZ, box.standX, box.standZ, grid);
   if (path.length === 0) failures.push(`no path to ${box.id}`);
 }
 
-const cross = findPath(-20, -12, 20, 10, grid);
-if (cross.length === 0) failures.push("no path from Aile Vilaoui to kitchen");
+const toOffice = findPath(-17.4, -15.8, 0, 7.3, grid);
+if (toOffice.length === 0) failures.push("no path from Salle Vilaoui to Bureau de Léo");
 
-const meeting = findPath(-20, 15, 8.6, -14.6, grid);
-if (meeting.length === 0) failures.push("no path from reception to meeting");
+const bedrock = findPath(13.2, -15.6, 0, 7.3, grid);
+if (bedrock.length === 0) failures.push("no path from Salle Bedrock to the waiting area");
+
+const recube = findPath(-5.4, 16.2, 17.6, 0.4, grid);
+if (recube.length === 0) failures.push("no path from Salle Recube to Salle PalaJava");
+
+const speak = findPath(0, 7.3, 0, 0.9, grid);
+if (speak.length === 0) failures.push("no path from the waiting line to Léo's desk");
+
+const hector = findPath(3.4, -0.7, -17.4, -15.8, grid);
+if (hector.length === 0) failures.push("no path from Hector's desk to Salle Vilaoui");
 
 console.log(
   JSON.stringify(

@@ -74,15 +74,30 @@ function gridDesks(
 }
 
 export const DESKS: DeskSlot[] = [
-  ...gridDesks("vilaoui", "vilaoui", -24.4, -16.8, 3, 2, 2.6, 3.2, 0),
-  ...gridDesks("recube-ng", "recube", 15.4, -18.0, 2, 1, 2.6, 3.2, Math.PI),
-  ...gridDesks("recube-pb", "recube", 15.4, -12.2, 2, 1, 2.6, 3.2, Math.PI),
-  ...gridDesks("recube-pj", "recube", 15.4, -6.2, 2, 1, 2.6, 3.2, Math.PI),
-  desk("recube-ops-01", "recube", 23.2, -15.6, Math.PI),
-  desk("recube-ops-02", "recube", 23.2, -8.2, Math.PI),
-  ...gridDesks("direction", "direction", -10.8, -17.4, 3, 1, 3.0, 3.2, 0),
-  ...gridDesks("reception", "reception", -24.2, 13.4, 2, 2, 2.6, 3.0, 0),
-  ...gridDesks("kitchen", "kitchen", 15.8, 4.2, 2, 2, 2.8, 3.2, Math.PI),
+  desk("direction-01", "direction", -17.4, -1.6, 0),
+  desk("leo-hector", "leo", 3.4, -1.4, Math.PI),
+  desk("vilaoui-01", "vilaoui", -22.6, -16.6, 0),
+  desk("vilaoui-02", "vilaoui", -17.4, -16.6, 0),
+  desk("vilaoui-03", "vilaoui", -22.6, -12.2, 0),
+  desk("vilaoui-04", "vilaoui", -17.4, -12.2, 0),
+  desk("bedrock-pb-01", "bedrock", 13.2, -16.4, Math.PI),
+  desk("bedrock-pb-02", "bedrock", 15.8, -16.4, Math.PI),
+  desk("bedrock-ng-01", "bedrock", 20.6, -16.4, Math.PI),
+  desk("bedrock-ng-02", "bedrock", 23.2, -16.4, Math.PI),
+  desk("palajava-01", "palajava", 17.6, -0.4, Math.PI),
+  desk("recube-ops-01", "recube", -5.4, 15.4, Math.PI),
+  desk("recube-ops-02", "recube", 5.4, 15.4, Math.PI),
+];
+
+export const SPEAK_SLOT: StandSlot = { id: "speak", x: 0, z: 0.9, yaw: Math.PI };
+
+export const WAIT_SLOTS: StandSlot[] = [
+  { id: "wait-1", x: -2.4, z: 7.3, yaw: Math.PI },
+  { id: "wait-2", x: -0.8, z: 7.3, yaw: Math.PI },
+  { id: "wait-3", x: 0.8, z: 7.3, yaw: Math.PI },
+  { id: "wait-4", x: 2.4, z: 7.3, yaw: Math.PI },
+  { id: "wait-5", x: -1.6, z: 8.8, yaw: Math.PI },
+  { id: "wait-6", x: 1.6, z: 8.8, yaw: Math.PI },
 ];
 
 export const DESK_BY_ID = new Map(DESKS.map((item) => [item.id, item]));
@@ -91,76 +106,73 @@ export const MEETING_SLOTS: StandSlot[] = Array.from({ length: 16 }, (_, index) 
   const angle = (index / 16) * Math.PI * 2;
   return {
     id: `meet-${index}`,
-    x: 8.6 + Math.cos(angle) * 2.3,
-    z: -14.6 + Math.sin(angle) * 1.7,
+    x: -17.4 + Math.cos(angle) * 2.4,
+    z: 2.2 + Math.sin(angle) * 1.6,
     yaw: angle + Math.PI,
   };
 });
 
 export const BREAK_SPOTS: Record<string, StandSlot[]> = {
   coffee: [
-    { id: "coffee-1", x: 16.4, z: 16.6, yaw: Math.PI },
-    { id: "coffee-2", x: 18.2, z: 16.6, yaw: Math.PI },
-    { id: "coffee-3", x: 20.0, z: 16.6, yaw: Math.PI },
-    { id: "coffee-4", x: 21.8, z: 16.6, yaw: Math.PI },
+    { id: "coffee-1", x: -22.4, z: 8.2, yaw: 0 },
+    { id: "coffee-2", x: -20.6, z: 8.2, yaw: 0 },
+    { id: "coffee-3", x: 20.6, z: 8.2, yaw: 0 },
+    { id: "coffee-4", x: 22.4, z: 8.2, yaw: 0 },
   ],
   lunch: [
-    { id: "lunch-1", x: 17.2, z: 12.4, yaw: 0 },
-    { id: "lunch-2", x: 19.4, z: 12.4, yaw: 0 },
-    { id: "lunch-3", x: 21.6, z: 12.4, yaw: 0 },
-    { id: "lunch-4", x: 17.2, z: 14.2, yaw: Math.PI },
-    { id: "lunch-5", x: 19.4, z: 14.2, yaw: Math.PI },
-    { id: "lunch-6", x: 21.6, z: 14.2, yaw: Math.PI },
+    { id: "lunch-1", x: -22.2, z: 16.4, yaw: 0 },
+    { id: "lunch-2", x: 22.2, z: 16.4, yaw: 0 },
+    { id: "lunch-3", x: -22.2, z: 18.2, yaw: Math.PI },
+    { id: "lunch-4", x: 22.2, z: 18.2, yaw: Math.PI },
   ],
   relax: [
-    { id: "relax-1", x: -8.4, z: -4.6, yaw: 0.4 },
-    { id: "relax-2", x: -6.2, z: -4.2, yaw: -0.3 },
-    { id: "relax-3", x: 7.8, z: -4.4, yaw: 0.2 },
+    { id: "relax-1", x: -12.4, z: 8.4, yaw: 0.4 },
+    { id: "relax-2", x: 12.4, z: 8.4, yaw: -0.3 },
+    { id: "relax-3", x: 0, z: -7.0, yaw: 0.2 },
   ],
   outdoor: [
-    { id: "out-1", x: -4.5, z: 6.2, yaw: 0.2 },
-    { id: "out-2", x: 4.8, z: 6.4, yaw: -0.4 },
-    { id: "out-3", x: 0.2, z: 3.2, yaw: 1.2 },
-    { id: "out-4", x: -3.2, z: 18.4, yaw: 3.0 },
-    { id: "out-5", x: 3.4, z: 18.6, yaw: 3.2 },
+    { id: "out-1", x: -23.5, z: 13.2, yaw: 0.2 },
+    { id: "out-2", x: 23.5, z: 13.2, yaw: -0.4 },
+    { id: "out-3", x: -23.5, z: 8.0, yaw: 1.2 },
+    { id: "out-4", x: 23.5, z: 8.0, yaw: 3.0 },
   ],
   exit: [
-    { id: "exit-1", x: -20.0, z: 21.2, yaw: 0 },
-    { id: "exit-2", x: -18.6, z: 21.4, yaw: 0 },
+    { id: "exit-1", x: -24.2, z: 18.8, yaw: 0 },
+    { id: "exit-2", x: 24.2, z: 18.8, yaw: 0 },
   ],
 };
 
 export const MAILBOXES = {
   "mailbox-reception": {
     id: "mailbox-reception",
-    x: -15.2,
-    z: 18.6,
-    standX: -15.2,
-    standZ: 17.5,
+    x: -24.4,
+    z: 8.6,
+    standX: -24.4,
+    standZ: 7.5,
     yaw: 0,
   },
   "mailbox-kitchen": {
     id: "mailbox-kitchen",
-    x: 24.6,
-    z: 18.4,
-    standX: 24.6,
-    standZ: 17.3,
+    x: 24.4,
+    z: 8.6,
+    standX: 24.4,
+    standZ: 7.5,
     yaw: 0,
   },
 } as const;
 
 export const STATIC_PROPS: PropBox[] = [
-  { id: "meet-table", kind: "table", minX: 7.0, maxX: 10.2, minZ: -15.5, maxZ: -13.7, height: 0.75, color: "#6b4a32" },
-  { id: "recep-desk", kind: "counter", minX: -22.4, maxX: -17.6, minZ: 17.6, maxZ: 18.6, height: 1.05, color: "#d9c7a3" },
-  { id: "kitchen-counter", kind: "counter", minX: 14.2, maxX: 25.6, minZ: 18.8, maxZ: 19.8, height: 0.95, color: "#cfd6de" },
-  { id: "kitchen-island", kind: "table", minX: 17.0, maxX: 22.0, minZ: 12.0, maxZ: 14.6, height: 0.9, color: "#e8edf2" },
-  { id: "pool", kind: "pool", minX: -3.4, maxX: 3.4, minZ: 14.6, maxZ: 19.4, height: 0.15, color: "#3aa0d8" },
-  { id: "planter-1", kind: "plant", minX: -12.2, maxX: -11.2, minZ: -7.4, maxZ: -6.4, height: 0.8, color: "#3f7d4e" },
-  { id: "planter-2", kind: "plant", minX: 11.2, maxX: 12.2, minZ: -7.4, maxZ: -6.4, height: 0.8, color: "#3f7d4e" },
-  { id: "mailbox-r", kind: "mailbox", minX: -15.55, maxX: -14.85, minZ: 18.3, maxZ: 18.9, height: 1.2, color: "#c45c26" },
-  { id: "mailbox-k", kind: "mailbox", minX: 24.25, maxX: 24.95, minZ: 18.1, maxZ: 18.7, height: 1.2, color: "#c45c26" },
-  { id: "sofa-1", kind: "sofa", minX: -9.4, maxX: -7.2, minZ: -5.4, maxZ: -4.4, height: 0.7, color: "#3d4f6f" },
-  { id: "sofa-2", kind: "sofa", minX: 7.0, maxX: 9.2, minZ: -5.3, maxZ: -4.3, height: 0.7, color: "#3d4f6f" },
+  { id: "leo-desk", kind: "table", minX: -1.7, maxX: 1.7, minZ: -2.3, maxZ: -0.7, height: 0.78, color: "#6b4423" },
+  { id: "leo-plant", kind: "plant", minX: 5.6, maxX: 6.6, minZ: -4.4, maxZ: -3.4, height: 1.1, color: "#3f7d4e" },
+  { id: "leo-board", kind: "board", minX: -6.6, maxX: -4.2, minZ: -5.15, maxZ: -4.95, height: 1.8, color: "#1e293b" },
+  { id: "wait-chair-1", kind: "chair", minX: -2.7, maxX: -2.1, minZ: 7.0, maxZ: 7.6, height: 0.5, color: "#334155" },
+  { id: "wait-chair-2", kind: "chair", minX: -1.1, maxX: -0.5, minZ: 7.0, maxZ: 7.6, height: 0.5, color: "#334155" },
+  { id: "wait-chair-3", kind: "chair", minX: 0.5, maxX: 1.1, minZ: 7.0, maxZ: 7.6, height: 0.5, color: "#334155" },
+  { id: "wait-chair-4", kind: "chair", minX: 2.1, maxX: 2.7, minZ: 7.0, maxZ: 7.6, height: 0.5, color: "#334155" },
+  { id: "mailbox-r", kind: "mailbox", minX: -24.75, maxX: -24.05, minZ: 8.3, maxZ: 8.9, height: 1.2, color: "#c45c26" },
+  { id: "mailbox-k", kind: "mailbox", minX: 24.05, maxX: 24.75, minZ: 8.3, maxZ: 8.9, height: 1.2, color: "#c45c26" },
+  { id: "vilaoui-plant", kind: "plant", minX: -11.2, maxX: -10.2, minZ: -19.4, maxZ: -18.4, height: 0.9, color: "#3f7d4e" },
+  { id: "recube-plant", kind: "plant", minX: 15.6, maxX: 16.6, minZ: 18.6, maxZ: 19.6, height: 0.9, color: "#3f7d4e" },
 ];
 
 export function deskObstacle(slot: DeskSlot): Aabb {
@@ -185,20 +197,13 @@ export function chairObstacle(slot: DeskSlot): Aabb {
 
 export const FURNITURE_OBSTACLES: Aabb[] = [
   ...DESKS.map(deskObstacle),
-  ...STATIC_PROPS.filter((prop) => prop.kind !== "pool").map((prop) => ({
+  ...STATIC_PROPS.filter((prop) => prop.kind !== "chair").map((prop) => ({
     id: prop.id,
     minX: prop.minX,
     maxX: prop.maxX,
     minZ: prop.minZ,
     maxZ: prop.maxZ,
   })),
-  {
-    id: "pool",
-    minX: -3.4,
-    maxX: 3.4,
-    minZ: 14.6,
-    maxZ: 19.4,
-  },
 ];
 
 export const FIRST_PERSON_OBSTACLES: Aabb[] = [
