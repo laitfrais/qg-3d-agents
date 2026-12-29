@@ -107,11 +107,11 @@ export function deskSet(slot: DeskSlot): Furnishing[] {
   const fz = Math.cos(slot.rotY);
   const at = (offset: number) => ({ x: slot.x + fx * offset, z: slot.z + fz * offset });
   return [
-    item(`desk-${slot.id}`, slot.zoneId, "desk", "desk", { height: DESK_HEIGHT }, { x: slot.x, z: slot.z, rotY: slot.rotY, tint: tint.desk }),
+    item(`desk-${slot.id}`, slot.room, "desk", "desk", { height: DESK_HEIGHT }, { x: slot.x, z: slot.z, rotY: slot.rotY, tint: tint.desk }),
     // Turned half a turn: the sitter looks back at the desk.
-    item(`chair-${slot.id}`, slot.zoneId, "chair", "chairdesk", { height: 0.98 }, { x: slot.seatX, z: slot.seatZ, rotY: slot.rotY + Math.PI, tint: tint.chair }),
-    item(`screen-${slot.id}`, slot.zoneId, "screen", "computerscreen", { height: 0.42 }, { ...at(-0.2), y: DESK_HEIGHT, rotY: slot.rotY }),
-    item(`keys-${slot.id}`, slot.zoneId, "keyboard", "computerkeyboard", { height: 0.04 }, { ...at(0.16), y: DESK_HEIGHT, rotY: slot.rotY }),
+    item(`chair-${slot.id}`, slot.room, "chair", "chairdesk", { height: 0.98 }, { x: slot.seatX, z: slot.seatZ, rotY: slot.rotY + Math.PI, tint: tint.chair }),
+    item(`screen-${slot.id}`, slot.room, "screen", "computerscreen", { height: 0.42 }, { ...at(-0.2), y: DESK_HEIGHT, rotY: slot.rotY }),
+    item(`keys-${slot.id}`, slot.room, "keyboard", "computerkeyboard", { height: 0.04 }, { ...at(0.16), y: DESK_HEIGHT, rotY: slot.rotY }),
   ];
 }
 
@@ -153,19 +153,17 @@ export const DECOR: Furnishing[] = [
   rug("leo-rug", "leo", 3.4, { x: 0, z: -1.7, y: 0.022, tint: "#8a6236" }),
   item("speak-rug", "leo", "rug", "ruground", { width: 1.7 }, { x: 0, z: 0.5, y: 0.025, tint: "#d6b25e" }),
 
-  // Antichambre Direction: waiting sofa on the north wall, meeting space in front of the door.
-  seat("dir-sofa", "direction", "loungesofa", 1.6, { x: -8, z: -4.9 }),
-  coffeeTable("dir-table", "direction", { x: -8, z: -4.0 }),
-  shelf("dir-shelf", "direction", "bookcaseclosed", { x: -10.39, z: -3.6, rotY: E }),
-  plant("dir-plant", "direction", "plantsmall2", 0.65, { x: -10.4, z: 2.35 }),
-  rug("dir-rug", "direction", 2.4, { x: -8, z: 0.7, tint: "#94a3b8" }),
-
   // Salle PalaJava
   seat("java-sofa", "palajava", "loungesofa", 1.6, { x: 8, z: -4.9, tint: "#9a3412" }),
   coffeeTable("java-table", "palajava", { x: 8, z: -4.0 }),
   shelf("java-shelf", "palajava", "bookcaseopen", { x: 10.39, z: -3.6, rotY: W, tint: "#9a3412" }),
   plant("java-plant", "palajava", "plantsmall1", 0.7, { x: 10.35, z: 2.3, tint: "#ff5c00" }),
   rug("java-rug", "palajava", 2.0, { x: 8, z: -1.6, tint: "#ff5c00" }),
+  custom("java-huddle", "palajava", "decor", "table", [0.9, 0.74, 0.9], { x: 9.6, z: 1.3 }),
+  chair("java-huddle-chair-w", "palajava", { x: 8.78, z: 1.3, rotY: E, tint: "#9a3412" }),
+  chair("java-huddle-chair-n", "palajava", { x: 9.6, z: 0.48, tint: "#9a3412" }),
+  plant("java-plant-2", "palajava", "pottedplant", 1.1, { x: 5.6, z: 2.3 }),
+  shelf("java-shelf-w", "palajava", "bookcaseclosed", { x: 5.6, z: -3.7, rotY: E, tint: "#9a3412" }),
 
   // Salle Vilaoui: two rows of two desks, storage on the west wall.
   shelf("vilaoui-shelf", "vilaoui", "bookcaseopen", { x: -12.4, z: -9.7, rotY: E, tint: "#312e81" }),
@@ -192,30 +190,49 @@ export const DECOR: Furnishing[] = [
   rug("det-rug", "detente", 3.0, { x: 0, z: -10.9, tint: "#6aa397" }),
 
   // Salle Recube: two desks, sofa against the south wall.
-  seat("recube-sofa", "recube", "loungesofa", 1.7, { x: 0, z: 10.28, rotY: N, tint: "#5b21b6" }),
-  coffeeTable("recube-table", "recube", { x: 0, z: 9.3 }),
-  shelf("recube-shelf", "recube", "bookcaseclosed", { x: -8.8, z: 9.1, rotY: E, tint: "#5b21b6" }),
-  plant("recube-plant-w", "recube", "plantsmall2", 0.65, { x: -8.75, z: 10.35, tint: "#7c3aed" }),
-  plant("recube-plant-e", "recube", "pottedplant", 1.05, { x: 8.7, z: 10.3, tint: "#7c3aed" }),
-  item("recube-lamp", "recube", "decor", "lamproundfloor", { height: 1.45 }, { x: 8.7, z: 5.3 }),
-  rug("recube-rug", "recube", 2.4, { x: 0, z: 9.3, tint: "#7c3aed" }),
+  seat("recube-sofa", "recube", "loungesofa", 1.7, { x: 9, z: 10.28, rotY: N, tint: "#5b21b6" }),
+  coffeeTable("recube-table", "recube", { x: 9, z: 9.3 }),
+  shelf("recube-shelf", "recube", "bookcaseclosed", { x: 5.6, z: 9.1, rotY: E, tint: "#5b21b6" }),
+  plant("recube-plant-w", "recube", "plantsmall2", 0.65, { x: 5.65, z: 10.35, tint: "#7c3aed" }),
+  plant("recube-plant-e", "recube", "pottedplant", 1.05, { x: 12.3, z: 10.3, tint: "#7c3aed" }),
+  item("recube-lamp", "recube", "decor", "lamproundfloor", { height: 1.45 }, { x: 12.3, z: 5.3 }),
+  rug("recube-rug", "recube", 2.4, { x: 9, z: 9.3, tint: "#7c3aed" }),
 
-  // Cafétéria: counter on the west wall, vending machine on the south wall, one table.
+  // Salle de réunion: one long table, three chairs a side.
+  custom("meeting-table", "meeting", "decor", "table", [3.8, 0.74, 1.3], { x: 0, z: 7.8 }),
+  ...[-1.2, 0, 1.2].flatMap((x, i) => [
+    chair(`meeting-chair-n${i}`, "meeting", { x, z: 6.8, tint: "#64748b" }),
+    chair(`meeting-chair-s${i}`, "meeting", { x, z: 8.8, rotY: N, tint: "#64748b" }),
+  ]),
+  plant("meeting-plant-w", "meeting", "pottedplant", 1.2, { x: -4.7, z: 10.3 }),
+  plant("meeting-plant-e", "meeting", "pottedplant", 1.2, { x: 4.7, z: 10.3 }),
+  shelf("meeting-shelf", "meeting", "bookcaseopen", { x: 4.8, z: 8, rotY: W }),
+  rug("meeting-rug", "meeting", 4.8, { x: 0, z: 7.8, tint: "#94a3b8" }),
+
+  // Cafétéria: counter on the west wall, vending machine on the south wall, two tables.
   custom("pause-counter", "pause", "storage", "kitchen", [0.7, 0.92, 2], { x: -12.3, z: 9.4, rotY: E }),
-  custom("pause-vending", "pause", "storage", "vending", [0.9, 1.9, 0.65], { x: -9.85, z: 10.32, rotY: N }),
-  custom("pause-table", "pause", "decor", "table", [0.9, 0.74, 0.9], { x: -10.7, z: 7.5 }),
-  chair("pause-chair-n", "pause", { x: -10.7, z: 6.68, tint: "#c98b5a" }),
-  chair("pause-chair-s", "pause", { x: -10.7, z: 8.32, rotY: N, tint: "#c98b5a" }),
+  custom("pause-vending", "pause", "storage", "vending", [0.9, 1.9, 0.65], { x: -7.6, z: 10.32, rotY: N }),
+  ...([["a", -10.5, 7.6], ["b", -7.3, 7.6]] as const).flatMap(([id, x, z]) => [
+    custom(`pause-table-${id}`, "pause", "decor", "table", [0.9, 0.74, 0.9], { x, z }),
+    chair(`pause-chair-${id}n`, "pause", { x, z: z - 0.82, tint: "#c98b5a" }),
+    chair(`pause-chair-${id}s`, "pause", { x, z: z + 0.82, rotY: N, tint: "#c98b5a" }),
+  ]),
   plant("pause-plant", "pause", "pottedplant", 1.1, { x: -12.35, z: 5.25 }),
+  plant("pause-plant-2", "pause", "pottedplant", 1.1, { x: -5.6, z: 10.3 }),
 
-  // Vie de Léo: Margot's desk on the east wall, sofa on the west side.
-  seat("perso-sofa", "perso", "loungesofa", 1.7, { x: 9.75, z: 8.3, rotY: E, tint: "#c8553d" }),
-  coffeeTable("perso-table", "perso", { x: 10.85, z: 8.3, rotY: E }),
-  custom("perso-kitchen", "perso", "storage", "kitchen", [0.7, 0.92, 1.8], { x: 12.3, z: 9.5, rotY: W }),
-  plant("perso-plant", "perso", "pottedplant", 1.2, { x: 9.65, z: 10.3 }),
-  plant("perso-plant-2", "perso", "plantsmall2", 0.6, { x: 11.3, z: 10.4 }),
-  item("perso-lamp", "perso", "decor", "lamproundfloor", { height: 1.45 }, { x: 9.7, z: 6.8 }),
-  rug("perso-rug", "perso", 2.3, { x: 10.8, z: 8.5, tint: "#d9734e" }),
+  // Vie de Léo: Margot's desk on the west wall, a living room around it.
+  seat("perso-sofa", "perso", "loungesofa", 1.9, { x: -8, z: -4.83, tint: "#c8553d" }),
+  coffeeTable("perso-table", "perso", { x: -8, z: -3.9 }),
+  seat("perso-armchair", "perso", "loungechair", 0.85, { x: -6.6, z: -3.9, rotY: W, tint: "#c8553d" }),
+  shelf("perso-shelf", "perso", "bookcaseclosed", { x: -10.39, z: -3.7, rotY: E }),
+  custom("perso-kitchen", "perso", "storage", "kitchen", [0.7, 0.92, 1.8], { x: -10.3, z: 1.4, rotY: E }),
+  custom("perso-dining", "perso", "decor", "table", [0.9, 0.74, 0.9], { x: -6.4, z: 1.9 }),
+  chair("perso-dining-chair", "perso", { x: -6.4, z: 1.08, tint: "#e07a5f" }),
+  plant("perso-plant", "perso", "pottedplant", 1.2, { x: -5.6, z: -4.95 }),
+  plant("perso-plant-2", "perso", "plantsmall2", 0.6, { x: -5.6, z: 2.4 }),
+  item("perso-lamp", "perso", "decor", "lamproundfloor", { height: 1.45 }, { x: -10.35, z: -4.9 }),
+  rug("perso-rug", "perso", 2.8, { x: -8, z: -3.9, tint: "#d9734e" }),
+  rug("perso-rug-2", "perso", 2.0, { x: -8.4, z: 0.4, tint: "#e8b98a" }),
 
   // Central corridor: letter cabinets on the two end walls, plants against Léo's office.
   custom("mailbox-reception", "corridor", "storage", "mailbox", [0.35, 1.3, 0.9], { x: -12.47, z: 3.8, rotY: E }),

@@ -105,8 +105,13 @@ function Custom({ piece }: { piece: Furnishing }) {
       ) : piece.custom === "table" ? (
         <>
           <Box at={[0, h - 0.03, 0]} size={[w, 0.06, d]} color="#c9a06a" />
-          <Box at={[0, (h - 0.06) / 2, 0]} size={[0.12, h - 0.06, 0.12]} color="#4b4038" />
-          <Box at={[0, 0.02, 0]} size={[0.5, 0.04, 0.5]} color="#4b4038" />
+          {/* A long table stands on two legs. */}
+          {(w > 1.5 ? [-w / 3, w / 3] : [0]).map((x) => (
+            <group key={x} position={[x, 0, 0]}>
+              <Box at={[0, (h - 0.06) / 2, 0]} size={[0.12, h - 0.06, 0.12]} color="#4b4038" />
+              <Box at={[0, 0.02, 0]} size={[0.5, 0.04, 0.5]} color="#4b4038" />
+            </group>
+          ))}
         </>
       ) : piece.custom === "mailbox" ? (
         // A wall cabinet of pigeonholes, on a plinth.

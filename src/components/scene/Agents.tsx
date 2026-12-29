@@ -5,7 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { Suspense, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { CHARACTER_URLS, modelFor } from "@/lib/character-models";
-import { getRuntime, localReplyNote, speakerAgentId, waitingAgentIds, walkPhase } from "@/lib/office-sim";
+import { getRuntime, localReplyNote, speakerAgentId, waitingAgentIds } from "@/lib/office-sim";
 import { isStale } from "@/lib/display";
 import { shortSubject } from "@/lib/label-title";
 import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus } from "@/lib/status";
@@ -46,13 +46,15 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
     return live;
   }, [state]);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, dt) => {
     const runtime = getRuntime(agent.id);
     if (!group.current || !runtime) return;
     group.current.visible = runtime.visible;
     if (shown !== runtime.visible) setShown(runtime.visible);
     group.current.position.set(runtime.x, 0, runtime.z);
-    group.current.rotation.y = runtime.yaw;
+    // Turn through the corners instead of flipping (shortest way round).
+    const turn = Math.atan2(Math.sin(runtime.yaw - group.current.rotation.y), Math.cos(runtime.yaw - group.current.rotation.y));
+    group.current.rotation.y += turn * (1 - Math.exp(-dt * 10));
     const speaking = speakerAgentId() === agent.id;
     const next =
       runtime.pose === "walk"
@@ -65,7 +67,6 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
               ? "sit"
               : "idle";
     if (next !== pose) setPose(next);
-    void walkPhase;
     if (ring.current) {
       const pulse = runtime.donePulseUntil > Date.now();
       ring.current.visible = pulse;
@@ -105,7 +106,12 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
       ) : null}
 
       <Suspense fallback={null}>
-        <CharacterModel url={modelFor(agent.externalId)} look={agent.look} pose={pose} />
+        <CharacterModel
+          url={modelFor(agent.externalId)}
+          look={agent.look}
+          pose={pose}
+          walked={() => getRuntime(agent.id)?.walkDistance ?? 0}
+        />
       </Suspense>
 
       {shown ? (

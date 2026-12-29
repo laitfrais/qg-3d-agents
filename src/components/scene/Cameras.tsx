@@ -130,6 +130,11 @@ function FirstPersonCamera() {
   const lastPointer = useRef({ x: 0, y: 0 });
 
   useEffect(() => {
+    // Development only: ?x=&z=&yaw= chooses where the walk starts, for screenshots.
+    const query = new URLSearchParams(window.location.search);
+    const [x, z, turn] = ["x", "z", "yaw"].map((name) => Number.parseFloat(query.get(name) ?? ""));
+    if (Number.isFinite(x) && Number.isFinite(z) && !blocked(x, z)) pos.current.set(x, 1.6, z);
+    if (Number.isFinite(turn)) yaw.current = turn;
     camera.position.copy(pos.current);
     const down = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;

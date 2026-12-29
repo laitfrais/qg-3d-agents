@@ -2,11 +2,13 @@ import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { BUILDING, DOORWAYS, WALL_BOXES, ZONE_BOUNDS, pointInAabb, pointWalkableBase, type Aabb } from "../src/lib/building-plan";
+import { BUILDING, DOORWAYS, WALL_BOXES, ZONE_BOUNDS, ZONE_LABELS, pointInAabb, pointWalkableBase, type Aabb } from "../src/lib/building-plan";
 import { DECOR, FIRST_PERSON_OBSTACLES, FURNITURE, MODEL_SIZE, deskSet, footprint, onFloor, type Furnishing, type ModelName } from "../src/lib/furniture-plan";
 import { getNavGrid } from "../src/lib/nav-grid";
 import { BREAK_SPOTS, DESKS, MAILBOXES, MEETING_SLOTS, SPEAK_SLOT, WAIT_SLOTS } from "../src/lib/office-plan";
 import { findPath } from "../src/lib/pathfinding";
+import { SEED_WORLD } from "../src/lib/seed-world";
+import { getRuntime, markAnswered, setLiveReader, setWorldReady, tickOffice, type LiveView } from "../src/lib/office-sim";
 
 const failures: string[] = [];
 const check = (ok: boolean, message: string) => {
@@ -109,6 +111,88 @@ function checkPlacement() {
   }
 }
 
+/** No waiting room; every Recube team on the east side, Léo's life and Vilaoui on the west. */
+function checkRooms() {
+  const labels = Object.values(ZONE_LABELS).join(" | ");
+  check(!/antichambre|salle d.attente/i.test(labels), "the waiting room still has a label");
+  check(!("direction" in ZONE_BOUNDS) && !("direction" in ZONE_LABELS), "the waiting room is still a room");
+  check(!DOORWAYS.some((door) => door.rooms.includes("direction")), "a door still opens on the waiting room");
+  check(!FURNITURE.some((piece) => piece.room === "direction" || piece.id.startsWith("dir-")), "waiting room furniture remains");
+  for (const [rooms, sign] of [[["recube", "bedrock", "palajava"], 1], [["perso", "vilaoui"], -1]] as const) {
+    for (const id of rooms) {
+      const room = ZONE_BOUNDS[id];
+      check(Math.min(room.minX * sign, room.maxX * sign) > 5, `${id}: on the wrong side`);
+    }
+  }
+  for (const slot of DESKS) {
+    const room = ZONE_BOUNDS[slot.room];
+    check(Boolean(room) && pointInAabb(slot.seatX, slot.seatZ, room), `${slot.id}: seat outside room ${slot.room}`);
+  }
+  const chef = DESKS.find((slot) => slot.id === "direction-01")!;
+  const hector = DESKS.find((slot) => slot.id === "leo-hector")!;
+  check(chef.zoneId === "direction" && chef.room === "leo" && chef.x === -hector.x && chef.z === hector.z, "Chef de cabinet is not opposite Hector");
+}
+
+/** Plays the simulation: every change after the first look is a walk, never a jump. */
+function checkWalking() {
+  const grid = getNavGrid();
+  for (const slot of DESKS) {
+    const path = findPath(slot.seatX, slot.seatZ, SPEAK_SLOT.x, SPEAK_SLOT.z, grid);
+    check(path.length > 0 && Math.hypot(path[path.length - 1].x - SPEAK_SLOT.x, path[path.length - 1].z - SPEAK_SLOT.z) < 0.3, `${slot.id}: cannot reach Léo`);
+  }
+  const live = new Map<string, LiveView>();
+  const working = (): LiveView => ({ status: "working", observedAt: new Date().toISOString(), needsInput: false });
+  for (const agent of SEED_WORLD.agents) live.set(agent.id, working());
+  setLiveReader((id) => live.get(id)!);
+  setWorldReady(() => true);
+  const dt = 1 / 30;
+  let now = new Date("2026-03-02T10:00:00").getTime();
+  const last = new Map<string, { x: number; z: number }>();
+  let worst = 0;
+  const inWall: string[] = [];
+  const run = (seconds: number) => {
+    for (let t = 0; t < seconds; t += dt) {
+      now += dt * 1000;
+      tickOffice(dt, now);
+      for (const agent of SEED_WORLD.agents) {
+        const runtime = getRuntime(agent.id)!;
+        const before = last.get(agent.id);
+        if (before) worst = Math.max(worst, Math.hypot(runtime.x - before.x, runtime.z - before.z));
+        last.set(agent.id, { x: runtime.x, z: runtime.z });
+        if (WALL_BOXES.some((box) => pointInAabb(runtime.x, runtime.z, box))) inWall.push(agent.name);
+      }
+    }
+  };
+  run(1);
+  const [first, second, third] = SEED_WORLD.agents.filter((agent) => ["perso-01", "bedrock-ng-01", "direction-01"].includes(agent.deskSlot));
+  const ask = (id: string) => live.set(id, { status: "needs_input", observedAt: new Date(now).toISOString(), needsInput: true });
+  ask(first.id);
+  run(0.6);
+  ask(second.id);
+  // A pending file alone also sends its author to the queue.
+  live.set(third.id, { ...working(), pendingValidations: ["file-1"] });
+  run(1);
+  check(getRuntime(first.id)!.pose === "walk", "an agent needing Léo does not walk");
+  run(30);
+  const at = (id: string, spot: { x: number; z: number }) => Math.hypot(getRuntime(id)!.x - spot.x, getRuntime(id)!.z - spot.z) < 0.01;
+  check(at(first.id, SPEAK_SLOT) && getRuntime(first.id)!.pose === "stand", "first in line is not standing in front of Léo");
+  const queued = [second.id, third.id].filter((id) => at(id, WAIT_SLOTS[0]) || at(id, WAIT_SLOTS[1]));
+  check(queued.length === 2, "the others are not lined up behind");
+  live.set(first.id, working());
+  markAnswered(first.id);
+  run(1);
+  check(getRuntime(first.id)!.pose === "walk", "an answered agent does not walk back");
+  live.set(second.id, working());
+  live.set(third.id, working());
+  run(30);
+  for (const agent of [first, second, third]) {
+    const slot = DESKS.find((item) => item.id === agent.deskSlot)!;
+    check(at(agent.id, { x: slot.seatX, z: slot.seatZ }) && getRuntime(agent.id)!.pose === "sit", `${agent.name} is not back at the desk`);
+  }
+  check(worst <= 1.35 * dt + 1e-6, `someone jumped ${worst.toFixed(3)} m in one frame`);
+  check(inWall.length === 0, `walked through a wall: ${[...new Set(inWall)]}`);
+}
+
 /** A sofa or armchair backs onto a wall or faces a coffee table. */
 function checkLounge() {
   const tables = DECOR.filter((piece) => piece.kind === "coffee-table");
@@ -164,11 +248,17 @@ function checkPlan() {
     ...WAIT_SLOTS,
     ...MEETING_SLOTS,
     ...Object.values(MAILBOXES).map((box) => ({ id: box.id, x: box.standX, z: box.standZ })),
+    ...BREAK_SPOTS.exit,
     { id: "detente", x: 0, z: -8.5 },
     { id: "side corridor west", x: -11.8, z: -1.3 },
     { id: "side corridor east", x: 11.8, z: -1.3 },
   ];
   for (const target of targets) check(reach(SPEAK_SLOT, target), `no path from Léo's desk to ${target.id}`);
+  // Nobody is asked to stand inside a wall or a piece of furniture.
+  const solid = [...WALL_BOXES, ...FURNITURE.filter((piece) => onFloor(piece) && piece.kind !== "chair").map(footprint)];
+  for (const spot of [SPEAK_SLOT, ...WAIT_SLOTS, ...MEETING_SLOTS, ...Object.values(BREAK_SPOTS).flat()]) {
+    check(!solid.some((box) => pointInAabb(spot.x, spot.z, box, 0.2)), `${spot.id}: stands in something`);
+  }
   // Each side corridor links the two corridors on its own.
   for (const x of [-11.8, 11.8]) {
     const path = findPath(x, -6.1, x, 3.8, grid);
@@ -210,11 +300,13 @@ function checkWalkMode() {
 
 async function main() {
   await checkModels();
+  checkRooms();
   checkDesks();
   checkPlacement();
   checkLounge();
   checkPlan();
   checkWalkMode();
+  checkWalking();
   console.log(JSON.stringify({ desks: DESKS.length, furniture: FURNITURE.length, doors: DOORWAYS.length, failures: [...new Set(failures)] }, null, 2));
   if (failures.length > 0) process.exit(1);
 }

@@ -23,18 +23,18 @@ import * as THREE from "three";
 const FLOORS: Array<{ id: string; x: number; z: number; w: number; d: number; style: string }> = [
   { id: "corridor-n", x: 0, z: -6.1, w: 25.2, d: 1.4, style: "corridor" },
   { id: "corridor-s", x: 0, z: 3.8, w: 25.2, d: 2.0, style: "corridor" },
-  { id: "pause", x: -11.0, z: 7.8, w: 3.4, d: 5.8, style: "pause" },
+  { id: "pause", x: -9.0, z: 7.8, w: 7.4, d: 5.8, style: "pause" },
+  { id: "meeting", x: 0, z: 7.8, w: 10.2, d: 5.8, style: "meeting" },
   { id: "detente", x: 0, z: -9.7, w: 10.2, d: 5.6, style: "detente" },
   { id: "side-w", x: -11.8, z: -1.3, w: 1.7, d: 8.2, style: "corridor" },
   { id: "side-e", x: 11.8, z: -1.3, w: 1.7, d: 8.2, style: "corridor" },
-  { id: "perso", x: 11.0, z: 7.8, w: 3.6, d: 6.0, style: "perso" },
+  { id: "perso", x: -8, z: -1.3, w: 5.6, d: 8.0, style: "perso" },
   { id: "vilaoui", x: -9.0, z: -9.7, w: 7.4, d: 5.6, style: "vilaoui" },
   { id: "bedrock-pala", x: 7.1, z: -9.7, w: 3.6, d: 5.6, style: "palajava" },
   { id: "bedrock-ng", x: 10.85, z: -9.7, w: 3.7, d: 5.6, style: "bedrock-ng" },
-  { id: "direction", x: -8, z: -1.3, w: 5.6, d: 8.0, style: "direction" },
   { id: "leo", x: 0, z: -1.3, w: 10.2, d: 8.0, style: "leo" },
   { id: "palajava", x: 8, z: -1.3, w: 5.6, d: 8.0, style: "palajava" },
-  { id: "recube", x: 0, z: 7.8, w: 18.2, d: 5.8, style: "recube" },
+  { id: "recube", x: 9.0, z: 7.8, w: 7.4, d: 5.8, style: "recube" },
 ];
 
 const FLOOR_COLOR: Record<string, string> = {
@@ -42,7 +42,7 @@ const FLOOR_COLOR: Record<string, string> = {
   vilaoui: ROOM_STYLE.vilaoui.floor,
   palajava: ROOM_STYLE.palajava.floor,
   "bedrock-ng": "#16142e",
-  direction: ROOM_STYLE.direction.floor,
+  meeting: ROOM_STYLE.meeting.floor,
   leo: ROOM_STYLE.leo.floor,
   recube: ROOM_STYLE.recube.floor,
   perso: ROOM_STYLE.perso.floor,
@@ -52,15 +52,15 @@ const FLOOR_COLOR: Record<string, string> = {
 
 const LIGHTS: Array<{ x: number; z: number; color: string }> = [
   { x: 0, z: -1.3, color: ROOM_STYLE.leo.light },
-  { x: -8, z: -1.3, color: ROOM_STYLE.direction.light },
+  { x: -8, z: -1.3, color: ROOM_STYLE.perso.light },
   { x: 0, z: -9.7, color: ROOM_STYLE.detente.light },
-  { x: -11.0, z: 7.8, color: ROOM_STYLE.pause.light },
+  { x: -9.0, z: 7.8, color: ROOM_STYLE.pause.light },
   { x: -9.0, z: -9.7, color: ROOM_STYLE.vilaoui.light },
   { x: 7.1, z: -9.7, color: ROOM_STYLE.palajava.light },
   { x: 10.85, z: -9.7, color: "#d9d7ff" },
   { x: 8, z: -1.3, color: ROOM_STYLE.palajava.light },
-  { x: 0, z: 7.8, color: ROOM_STYLE.recube.light },
-  { x: 11.0, z: 7.8, color: ROOM_STYLE.perso.light },
+  { x: 0, z: 7.8, color: ROOM_STYLE.meeting.light },
+  { x: 9.0, z: 7.8, color: ROOM_STYLE.recube.light },
   { x: 0, z: 3.8, color: ROOM_STYLE.corridor.light },
 ];
 
@@ -74,7 +74,7 @@ function wallStyle(id: string): string {
   if (id.startsWith("perso")) return ROOM_STYLE.perso.wall;
   if (id.startsWith("detente")) return ROOM_STYLE.detente.wall;
   if (id.startsWith("pause")) return ROOM_STYLE.pause.wall;
-  if (id.startsWith("dir")) return ROOM_STYLE.direction.wall;
+  if (id.startsWith("meeting")) return ROOM_STYLE.meeting.wall;
   return "#cdc5b6";
 }
 
@@ -204,11 +204,10 @@ export function Building() {
       <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[10.56, 1.7, -1.3]} rotationY={-Math.PI / 2} color="#ffd7bf" />
       <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[6.2, 1.55, 2.62]} rotationY={Math.PI} width={0.62} color="#ffd7bf" />
 
-      <BrandMark url="/brand/recube/logo-horizontal.png" label="Salle Recube" position={[-8.95, 1.7, 7.8]} rotationY={Math.PI / 2} width={2.1} height={0.52} />
-      <BrandMark url="/brand/recube/logo-icon.png" label="Salle Recube" position={[4.2, 1.75, 10.55]} rotationY={Math.PI} width={1.2} color="#ddd6fe" />
-      <BrandMark url="/brand/recube/logo-horizontal.png" label="Recube" position={[-4.2, 1.7, 10.55]} rotationY={Math.PI} width={2.1} height={0.52} />
-      <BrandMark url="/brand/recube/logo-icon.png" label="Recube" position={[-2.2, 1.7, 5.02]} width={0.75} color="#ddd6fe" />
-
+      <BrandMark url="/brand/recube/logo-horizontal.png" label="Salle Recube" position={[5.45, 1.7, 7.8]} rotationY={Math.PI / 2} width={2.1} height={0.52} />
+      <BrandMark url="/brand/recube/logo-icon.png" label="Salle Recube" position={[12.55, 1.7, 7.8]} rotationY={-Math.PI / 2} width={1.2} color="#ddd6fe" />
+      <BrandMark url="/brand/recube/logo-horizontal.png" label="Recube" position={[6.55, 1.7, 10.55]} rotationY={Math.PI} width={1.9} height={0.47} />
+      <BrandMark url="/brand/recube/logo-icon.png" label="Recube" position={[11.0, 1.55, 5.02]} width={0.75} color="#ddd6fe" />
 
       {LIGHTS.map((light) => (
         <pointLight key={`${light.x}-${light.z}`} position={[light.x, 2.35, light.z]} intensity={light.x !== 0 ? 10 : light.z === -1.3 ? 7.5 : light.z === 3.8 ? 5 : 10} distance={14} color={light.color} />
@@ -302,19 +301,18 @@ function GlassPartitions() {
   );
 }
 
-type DoorSign = { label: string; color: string; signX?: number };
+type DoorSign = { label: string; color: string };
 
 const DOOR_SIGNS: Record<string, DoorSign> = {
   vilaoui: { label: "Salle Vilaoui", color: "#a5b4fc" },
   detente: { label: "Salle Détente", color: "#a7d8c8" },
   bedrock: { label: "Salle Bedrock", color: "#ff8a4c" },
-  direction: { label: "Antichambre Direction", color: "#cbd5e1" },
+  meeting: { label: "Salle de réunion", color: "#cbd5e1" },
   leo: { label: "Bureau de Léo", color: "#f8e7b0" },
   palajava: { label: "Salle PalaJava", color: "#ff8a4c" },
   pause: { label: "Cafétéria", color: "#ffd9a8" },
   recube: { label: "Salle Recube", color: "#c4b5fd" },
-  // Cutaway sign position, when there is no room beside the jamb.
-  perso: { label: "Vie de Léo", color: "#ffd9a8", signX: 11.0 },
+  perso: { label: "Vie de Léo", color: "#ffd9a8" },
 };
 
 const LINTEL_Y = 2.35;
@@ -338,7 +336,7 @@ function Doorways() {
           if (!door.label) return null;
           // Beside the jamb, on whichever side the first wall segment sits.
           const side = door.wall.endsWith("-b") ? 1 : -1;
-          const x = door.signX ?? door.x + side * (door.width / 2 + plateWidth(door.label) / 2 + 0.1);
+          const x = door.x + side * (door.width / 2 + plateWidth(door.label) / 2 + 0.1);
           return (
             <Billboard key={door.wall} position={[x, CUT_HEIGHT + 0.25, door.z]}>
               <DoorPlate label={door.label} position={[0, 0, 0]} color={door.color ?? "#f8fafc"} />
@@ -399,8 +397,8 @@ function CeilingLights() {
     [-8, -1.3],
     [8, -1.3],
     [0, -9.7],
-    [-11, 7.8],
-    [11, 7.8],
+    [-9, 7.8],
+    [9, 7.8],
     [-9.0, -9.7],
     [9.0, -9.7],
     [0, 7.8],
@@ -428,8 +426,8 @@ function StickyNotes() {
     [-5.05, 1.9, -0.6, "#86efac"],
     [-12.55, 1.55, -8.4, "#c7d2fe"],
     [12.55, 1.55, -8.4, "#fdba74"],
-    [-6.4, 1.6, 10.55, "#ddd6fe"],
-    [6.4, 1.6, 10.55, "#c4b5fd"],
+    [12.55, 1.55, 9.6, "#ddd6fe"],
+    [12.55, 1.85, 9.1, "#c4b5fd"],
   ];
   return (
     <group>
@@ -437,8 +435,7 @@ function StickyNotes() {
         <WallMounted
           key={`${x}-${y}`}
           position={[x, y, z]}
-          // The notes past x = ±6 along the south facade face into Recube.
-          rotationY={z > 10 ? Math.PI : x > 0 ? -Math.PI / 2 : Math.PI / 2}
+          rotationY={x > 0 ? -Math.PI / 2 : Math.PI / 2}
           halfWidth={0.14}
           top={0.14}
         >

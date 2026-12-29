@@ -58,7 +58,7 @@ export const BRANDS: Record<BrandId, BrandLook> = {
   },
   direction: {
     id: "direction",
-    label: "Antichambre Direction",
+    label: "Direction",
     floor: "#2c3344",
     wall: "#e7e1d6",
     accent: "#94a3b8",

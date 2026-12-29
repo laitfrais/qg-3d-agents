@@ -21,7 +21,8 @@ FURNITURE_URLS.forEach((url) => useGLTF.preload(url));
 function SimulationTicker() {
   useFrame((_, dt) => {
     if (useQgStore.getState().paused) return;
-    tickOffice(Math.min(dt, 0.05));
+    // Capped, so a hidden tab coming back does not leap; still real speed down to 4 fps.
+    tickOffice(Math.min(dt, 0.25));
   });
   return null;
 }

@@ -1,4 +1,4 @@
-import { MAILBOXES } from "../src/lib/office-plan";
+import { DESKS, MAILBOXES, SPEAK_SLOT } from "../src/lib/office-plan";
 import { SEED_WORLD } from "../src/lib/seed-world";
 import { DESK_BY_ID } from "../src/lib/office-plan";
 import { findPath } from "../src/lib/pathfinding";
@@ -23,34 +23,30 @@ for (const agent of SEED_WORLD.agents) {
   }
 }
 
-const start = DESK_BY_ID.get("vilaoui-02");
-if (!start) failures.push("missing vilaoui desk");
+const vilaoui = DESK_BY_ID.get("vilaoui-02");
+if (!vilaoui) failures.push("missing vilaoui desk");
 
 for (const box of Object.values(MAILBOXES)) {
-  const from = start ?? { seatX: -7.4, seatZ: -9.98 };
-  const path = findPath(from.seatX, from.seatZ, box.standX, box.standZ, grid);
+  const path = findPath(vilaoui!.seatX, vilaoui!.seatZ, box.standX, box.standZ, grid);
   if (path.length === 0) failures.push(`no path to ${box.id}`);
 }
 
-const toOffice = findPath(-7.4, -9.98, -1.05, 1.85, grid);
-if (toOffice.length === 0) failures.push("no path from Salle Vilaoui to Bureau de Léo");
+const between: Array<[string, string]> = [
+  ["recube-ops-01", "palajava-01"],
+  ["leo-hector", "vilaoui-02"],
+  ["direction-01", "perso-01"],
+  ["bedrock-pb-01", "recube-ops-02"],
+];
+for (const [a, b] of between) {
+  const from = DESK_BY_ID.get(a)!;
+  const to = DESK_BY_ID.get(b)!;
+  if (findPath(from.seatX, from.seatZ, to.seatX, to.seatZ, grid).length === 0) failures.push(`no path from ${a} to ${b}`);
+}
 
-const bedrock = findPath(7.2, -11.02, -1.05, 1.85, grid);
-if (bedrock.length === 0) failures.push("no path from Salle Bedrock to the waiting area");
-
-const recube = findPath(-3.3, 6.78, 8.8, -2.22, grid);
-if (recube.length === 0) failures.push("no path from Salle Recube to Salle PalaJava");
-
-const speak = findPath(-1.05, 1.85, 0, -0.45, grid);
-if (speak.length === 0) failures.push("no path from the waiting line to Léo's desk");
-
-const hector = findPath(3.15, -2.57, -7.4, -9.98, grid);
-if (hector.length === 0) failures.push("no path from Hector's desk to Salle Vilaoui");
-
-const margot = DESK_BY_ID.get("perso-01");
-if (!margot) failures.push("missing perso desk");
-else if (findPath(margot.seatX, margot.seatZ, 0, 0.5, grid).length === 0) {
-  failures.push("no path from Vie de Léo to Léo's desk");
+for (const slot of DESKS) {
+  if (findPath(slot.seatX, slot.seatZ, SPEAK_SLOT.x, SPEAK_SLOT.z, grid).length === 0) {
+    failures.push(`no path from ${slot.id} to Léo's desk`);
+  }
 }
 
 console.log(

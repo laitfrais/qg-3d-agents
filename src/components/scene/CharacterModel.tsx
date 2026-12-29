@@ -1,15 +1,16 @@
 "use client";
 
-import { useAnimations, useGLTF } from "@react-three/drei";
+import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { STRIDE } from "@/lib/office-sim";
 import type { AvatarLook } from "@/lib/types";
 
 type Pose = "idle" | "walk" | "sit" | "talk" | "type";
 
-function clipName(actions: Record<string, THREE.AnimationAction | null>, wanted: string) {
+function clipName(actions: Record<string, THREE.AnimationAction>, wanted: string) {
   if (actions[wanted]) return wanted;
   const prefixed = `CharacterArmature|${wanted}`;
   if (actions[prefixed]) return prefixed;
@@ -122,16 +123,21 @@ export function CharacterModel({
   url,
   look,
   pose,
+  walked,
 }: {
   url: string;
   look: AvatarLook;
   pose: Pose;
+  /** Metres walked so far: the walk clip follows it, so the feet do not slide. */
+  walked?: () => number;
 }) {
   const group = useRef<THREE.Group>(null);
   const { scene, animations } = useGLTF(url);
+  // Keyed by content: a data refresh sends an equal `look` in a new object.
+  const lookKey = JSON.stringify(look);
   const model = useMemo(() => {
     const cloned = cloneSkinned(scene) as THREE.Group;
-    tint(cloned, look);
+    tint(cloned, JSON.parse(lookKey) as AvatarLook);
     const box = new THREE.Box3().setFromObject(cloned);
     const size = new THREE.Vector3();
     box.getSize(size);
@@ -140,8 +146,13 @@ export function CharacterModel({
     cloned.scale.setScalar(scale);
     cloned.position.y = 0;
     return cloned;
-  }, [look, scene]);
-  const { actions } = useAnimations(animations, group);
+  }, [lookKey, scene]);
+  // One mixer per clone: its bindings point at that clone's bones.
+  const { mixer, actions } = useMemo(() => {
+    const mixer = new THREE.AnimationMixer(model);
+    const actions = Object.fromEntries(animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
+    return { mixer, actions };
+  }, [animations, model]);
 
   useEffect(() => {
     const wanted = pose === "walk" ? "Walk" : pose === "talk" ? "Wave" : pose === "type" ? "Interact" : "Idle";
@@ -149,28 +160,34 @@ export function CharacterModel({
     const action = name ? actions[name] : null;
     action?.reset().fadeIn(0.18).play();
     return () => {
-      action?.fadeOut(0.12);
+      action?.fadeOut(0.18);
     };
   }, [actions, pose]);
 
   const body = useRef<THREE.Group>(null);
-  /** Leg bones as they were before sitting down. */
-  const standing = useRef(new Map<THREE.Object3D, [THREE.Vector3, THREE.Quaternion]>());
+  /** Leg bones as the mixer left them, before the sitting bend. */
+  const animated = useRef(new Map<THREE.Object3D, [THREE.Vector3, THREE.Quaternion]>());
 
-  useFrame(() => {
-    const seated = pose === "sit" || pose === "type";
-    // The whole figure goes down onto the seat; the legs are bent below.
-    if (body.current) body.current.position.y = seated ? -SIT_DROP : 0;
-    if (seated) {
-      if (group.current) bendLegs(group.current, model, standing.current);
-      return;
-    }
-    // The mixer only rewrites values that change, so put the legs back ourselves.
-    for (const [bone, [position, quaternion]] of standing.current) {
+  useFrame((_, dt) => {
+    // The mixer only rewrites values that change, so hand it back its own first.
+    for (const [bone, [position, quaternion]] of animated.current) {
       bone.position.copy(position);
       bone.quaternion.copy(quaternion);
     }
-    standing.current.clear();
+    animated.current.clear();
+    const walk = clipName(actions, "Walk");
+    if (pose === "walk" && walk && walked) {
+      const action = mixer.clipAction(actions[walk].getClip());
+      action.setEffectiveTimeScale(0);
+      action.time = ((walked() / STRIDE) % 1) * action.getClip().duration;
+    }
+    mixer.update(dt);
+    const seated = pose === "sit" || pose === "type";
+    // The whole figure eases down onto the seat; the legs are bent below.
+    if (body.current) {
+      body.current.position.y = THREE.MathUtils.damp(body.current.position.y, seated ? -SIT_DROP : 0, 14, dt);
+    }
+    if (seated && group.current) bendLegs(group.current, model, animated.current);
   });
 
   return (

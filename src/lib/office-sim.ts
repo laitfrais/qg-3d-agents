@@ -1,5 +1,6 @@
 import { DESK_BY_ID, BREAK_SPOTS, MAILBOXES, MEETING_SLOTS, SPEAK_SLOT, WAIT_SLOTS, type StandSlot } from "./office-plan";
 import { findPath } from "./pathfinding";
+import { lineOfSight, getNavGrid } from "./nav-grid";
 import { besideSeat } from "./furniture-plan";
 import { getNpcAction } from "./npc-actions";
 import { SEED_WORLD } from "./seed-world";
@@ -13,6 +14,8 @@ export type AgentRuntime = {
   x: number;
   z: number;
   yaw: number;
+  /** The way to face once the walk is over. */
+  goalYaw: number;
   pose: Pose;
   walkDistance: number;
   path: Array<{ x: number; z: number }>;
@@ -29,6 +32,10 @@ export type LiveView = {
   status: AgentStatus;
   observedAt: string;
   needsInput: boolean;
+  /** A question waiting for Léo's answer. */
+  question?: string | null;
+  /** Ids of this agent's validations still to be decided. */
+  pendingValidations?: string[];
 };
 
 export type MeetingState = {
@@ -46,7 +53,8 @@ export type ContactState = {
 };
 
 const SPEED = 1.35;
-const STEP = 0.65;
+/** Ground covered by one full cycle (two steps) of the walk animation. */
+export const STRIDE = 1.5;
 
 const runtimes = new Map<string, AgentRuntime>();
 const reserved = new Map<string, string>();
@@ -56,6 +64,9 @@ let mailboxFlags: Record<string, boolean> = {
   "mailbox-reception": false,
   "mailbox-kitchen": false,
 };
+/* Until the first data has arrived, nobody moves: see placeEveryone. */
+let worldReady: () => boolean = () => false;
+let placed = false;
 let liveReader: (id: string) => LiveView = (id) => {
   const state = SEED_WORLD.states.find((item) => item.agentId === id);
   return {
@@ -106,6 +117,7 @@ function ensureRuntime(id: string): AgentRuntime {
     x: desk?.seatX ?? 0,
     z: desk?.seatZ ?? 0,
     yaw: desk ? desk.rotY + Math.PI : 0,
+    goalYaw: desk ? desk.rotY + Math.PI : 0,
     pose: "sit",
     walkDistance: 0,
     path: [],
@@ -131,6 +143,10 @@ export function setLiveReader(reader: (id: string) => LiveView) {
   liveReader = reader;
 }
 
+export function setWorldReady(ready: () => boolean) {
+  worldReady = ready;
+}
+
 export function getRuntime(id: string): AgentRuntime | undefined {
   return runtimes.get(id);
 }
@@ -151,21 +167,42 @@ export function getMailboxFlags(): Record<string, boolean> {
   return mailboxFlags;
 }
 
-function goTo(runtime: AgentRuntime, x: number, z: number, activity: string, slotId: string | null) {
-  const path = findPath(runtime.x, runtime.z, x, z);
-  runtime.path = path.length > 0 ? path : [{ x, z }];
-  runtime.pathIndex = 0;
-  runtime.activity = activity;
-  runtime.slotId = slotId;
-  runtime.pose = "walk";
-  runtime.badge = null;
+type Spot = { x: number; z: number; yaw: number };
+
+/** Grid path from where the agent stands now to the exact spot. */
+function route(fromX: number, fromZ: number, to: { x: number; z: number }): Array<{ x: number; z: number }> {
+  const grid = getNavGrid();
+  const path = findPath(fromX, fromZ, to.x, to.z, grid);
+  // The path starts at the middle of the current cell: do not step back to it.
+  if (path.length > 1 && lineOfSight(grid, fromX, fromZ, path[1].x, path[1].z)) path.shift();
+  // It ends at a cell middle too: finish on the spot itself.
+  const last = path[path.length - 1];
+  const before = path[path.length - 2];
+  if (last && before && lineOfSight(grid, before.x, before.z, to.x, to.z)) path.pop();
+  path.push({ x: to.x, z: to.z });
+  return path;
 }
 
-function arrive(runtime: AgentRuntime, pose: Pose, yaw: number) {
+function goTo(runtime: AgentRuntime, spot: Spot, activity: string, slotId: string | null) {
+  runtime.activity = activity;
+  runtime.slotId = slotId;
+  runtime.goalYaw = spot.yaw;
+  runtime.badge = null;
+  runtime.visible = true;
+  if (Math.hypot(runtime.x - spot.x, runtime.z - spot.z) < 0.02) {
+    arrive(runtime);
+    return;
+  }
+  runtime.path = route(runtime.x, runtime.z, spot);
+  runtime.pathIndex = 0;
+  runtime.pose = "walk";
+}
+
+function arrive(runtime: AgentRuntime) {
   runtime.path = [];
   runtime.pathIndex = 0;
-  runtime.pose = pose;
-  runtime.yaw = yaw;
+  runtime.pose = runtime.activity === "desk" ? "sit" : "stand";
+  runtime.yaw = runtime.goalYaw;
 }
 
 function deskGoal(agentId: string): { x: number; z: number; yaw: number; slotId: string; beside: { x: number; z: number } } | null {
@@ -192,35 +229,19 @@ function sendToDesk(runtime: AgentRuntime) {
   if (!goal) return;
   releaseAgent(runtime.id);
   reserve(goal.slotId, runtime.id);
-  const dist = Math.hypot(runtime.x - goal.x, runtime.z - goal.z);
-  if (dist < 0.35) {
-    runtime.x = goal.x;
-    runtime.z = goal.z;
-    arrive(runtime, "sit", goal.yaw);
-    runtime.activity = "desk";
-    runtime.slotId = goal.slotId;
-    runtime.visible = true;
-    return;
-  }
+  goTo(runtime, goal, "desk", goal.slotId);
+}
+
+/** Sends to the desk unless already there or on the way. */
+function keepAtDesk(runtime: AgentRuntime) {
+  if (runtime.activity !== "desk" || (runtime.pose !== "walk" && runtime.pose !== "sit")) sendToDesk(runtime);
   runtime.visible = true;
-  goTo(runtime, goal.x, goal.z, "desk", goal.slotId);
 }
 
 function sendToSlot(runtime: AgentRuntime, slot: StandSlot, activity: string, badge: string | null) {
   releaseAgent(runtime.id);
   reserve(slot.id, runtime.id);
-  runtime.visible = true;
-  runtime.badge = badge;
-  const dist = Math.hypot(runtime.x - slot.x, runtime.z - slot.z);
-  if (dist < 0.4) {
-    runtime.x = slot.x;
-    runtime.z = slot.z;
-    arrive(runtime, "stand", slot.yaw);
-    runtime.activity = activity;
-    runtime.slotId = slot.id;
-    return;
-  }
-  goTo(runtime, slot.x, slot.z, activity, slot.id);
+  goTo(runtime, slot, activity, slot.id);
   runtime.badge = badge;
 }
 
@@ -287,36 +308,44 @@ export function startNpcAction(agentId: string, type: string, now = Date.now()) 
 }
 
 function followPath(runtime: AgentRuntime, dt: number) {
-  if (runtime.pathIndex >= runtime.path.length) {
-    const yaw = runtime.yaw;
-    const pose: Pose = runtime.activity === "desk" ? "sit" : "stand";
-    arrive(runtime, pose, yaw);
-    return;
-  }
-  const target = runtime.path[runtime.pathIndex];
-  const dx = target.x - runtime.x;
-  const dz = target.z - runtime.z;
-  const dist = Math.hypot(dx, dz);
-  if (dist < 0.08) {
-    runtime.pathIndex += 1;
-    if (runtime.pathIndex >= runtime.path.length) {
-      const pose: Pose = runtime.activity === "desk" ? "sit" : "stand";
-      const desk = deskGoal(runtime.id);
-      const yaw = runtime.activity === "desk" && desk ? desk.yaw : runtime.yaw;
-      if (runtime.activity === "desk" && desk) {
-        runtime.x = desk.x;
-        runtime.z = desk.z;
-      }
-      arrive(runtime, pose, yaw);
+  let budget = SPEED * dt;
+  // One frame may go past a corner: spend the whole distance along the path.
+  while (budget > 0 && runtime.pathIndex < runtime.path.length) {
+    const target = runtime.path[runtime.pathIndex];
+    const dx = target.x - runtime.x;
+    const dz = target.z - runtime.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0.001) runtime.yaw = Math.atan2(dx, dz);
+    if (dist <= budget) {
+      runtime.x = target.x;
+      runtime.z = target.z;
+      runtime.walkDistance += dist;
+      budget -= dist;
+      runtime.pathIndex += 1;
+    } else {
+      runtime.x += (dx / dist) * budget;
+      runtime.z += (dz / dist) * budget;
+      runtime.walkDistance += budget;
+      budget = 0;
     }
-    return;
   }
-  const step = Math.min(dist, SPEED * dt);
-  runtime.x += (dx / dist) * step;
-  runtime.z += (dz / dist) * step;
-  runtime.yaw = Math.atan2(dx, dz);
-  runtime.walkDistance += step;
-  runtime.pose = "walk";
+  if (runtime.pathIndex >= runtime.path.length) arrive(runtime);
+}
+
+/**
+ * Why this agent needs Léo right now, as a key: it changes when a new question
+ * or file shows up. Empty when nothing is expected from him.
+ */
+function reasonKey(live: LiveView): string {
+  const asking = live.needsInput || Boolean(live.question);
+  const pending = live.pendingValidations ?? [];
+  if (!asking && pending.length === 0) return "";
+  return `${asking ? live.observedAt : ""}|${[...pending].sort().join(",")}`;
+}
+
+function needsLeo(agentId: string): boolean {
+  const key = reasonKey(liveReader(agentId));
+  return key !== "" && answered.get(agentId) !== key;
 }
 
 function decide(runtime: AgentRuntime, nowMs: number, clock: Date) {
@@ -342,17 +371,7 @@ function decide(runtime: AgentRuntime, nowMs: number, clock: Date) {
     return;
   }
 
-  if (runtime.id === HECTOR_ID && hectorErrand) return;
-  if (runtime.id === HECTOR_ID) {
-    if (runtime.activity !== "desk") sendToDesk(runtime);
-    else if (runtime.pose !== "walk" && runtime.pose !== "sit") sendToDesk(runtime);
-    runtime.visible = true;
-    return;
-  }
-
-  const liveNow = liveReader(runtime.id);
-  const stillWaiting = liveNow.needsInput && answered.get(runtime.id) !== liveNow.observedAt;
-  if (stillWaiting) {
+  if (needsLeo(runtime.id)) {
     const index = Math.max(0, waitQueue.indexOf(runtime.id));
     const slot = index === 0 ? SPEAK_SLOT : (WAIT_SLOTS[index - 1] ?? WAIT_SLOTS[WAIT_SLOTS.length - 1]);
     const activity = index === 0 ? "speaking" : "waiting";
@@ -368,17 +387,13 @@ function decide(runtime: AgentRuntime, nowMs: number, clock: Date) {
     return;
   }
 
-  if (isLiveOverride(status)) {
-    // Already on the way: planning again would pull back to the cell centre.
-    if (runtime.activity !== "desk" || (runtime.pose !== "walk" && runtime.pose !== "sit")) sendToDesk(runtime);
-    runtime.visible = true;
+  if (runtime.id === HECTOR_ID) {
+    if (!hectorErrand) keepAtDesk(runtime);
     return;
   }
 
-  if (status === "absent" || status === "error") {
-    // Already on the way: planning again would pull back to the cell centre.
-    if (runtime.activity !== "desk" || (runtime.pose !== "walk" && runtime.pose !== "sit")) sendToDesk(runtime);
-    runtime.visible = true;
+  if (isLiveOverride(status) || status === "absent" || status === "error") {
+    keepAtDesk(runtime);
     return;
   }
 
@@ -392,18 +407,18 @@ function decide(runtime: AgentRuntime, nowMs: number, clock: Date) {
 
   const plan = scheduleActivity(runtime.id, clock);
   if (plan.kind === "absent") {
-    runtime.visible = false;
-    runtime.pose = "stand";
-    runtime.activity = "absent";
-    runtime.path = [];
-    releaseAgent(runtime.id);
+    // Walk out by the end of the corridor, and only then leave the scene.
+    if (runtime.activity !== "absent") {
+      releaseAgent(runtime.id);
+      goTo(runtime, BREAK_SPOTS.exit[hash(runtime.id) % BREAK_SPOTS.exit.length], "absent", null);
+    } else if (runtime.pose !== "walk") {
+      runtime.visible = false;
+    }
     return;
   }
 
   if (plan.kind === "desk") {
-    if (runtime.activity !== "desk") sendToDesk(runtime);
-    else if (runtime.pose !== "walk" && runtime.pose !== "sit") sendToDesk(runtime);
-    runtime.visible = true;
+    keepAtDesk(runtime);
     return;
   }
 
@@ -415,14 +430,16 @@ function decide(runtime: AgentRuntime, nowMs: number, clock: Date) {
 }
 
 const waitQueue: string[] = [];
+/** Reason already answered, per agent. */
 const answered = new Map<string, string>();
+/** State that was current when Léo answered, for the « réponse transmise » tag. */
+const noted = new Map<string, string>();
 const HECTOR_ID = "e8647bea-acaa-48eb-b05f-8ce95ced5caa";
 let hectorErrand: { targetId: string; phase: "go" | "hold" | "back"; until: number } | null = null;
 
 function syncWaitQueue() {
   for (const agent of SEED_WORLD.agents) {
-    const live = liveReader(agent.id);
-    const waiting = live.needsInput && answered.get(agent.id) !== live.observedAt;
+    const waiting = needsLeo(agent.id);
     const index = waitQueue.indexOf(agent.id);
     if (waiting && index < 0) waitQueue.push(agent.id);
     if (!waiting && index >= 0) waitQueue.splice(index, 1);
@@ -441,14 +458,14 @@ export function speakerAgentId(): string | null {
 
 export function markAnswered(agentId: string) {
   const live = liveReader(agentId);
-  answered.set(agentId, live.observedAt);
+  answered.set(agentId, reasonKey(live));
+  noted.set(agentId, live.observedAt);
   const index = waitQueue.indexOf(agentId);
   if (index >= 0) waitQueue.splice(index, 1);
 }
 
 export function localReplyNote(agentId: string): string | null {
-  const live = liveReader(agentId);
-  return answered.get(agentId) === live.observedAt ? "réponse transmise" : null;
+  return noted.get(agentId) === liveReader(agentId).observedAt ? "réponse transmise" : null;
 }
 
 export function startHectorErrand(targetId: string) {
@@ -459,6 +476,10 @@ export function startHectorErrand(targetId: string) {
 function tickHector(nowMs: number) {
   if (!hectorErrand) return;
   const runtime = ensureRuntime(HECTOR_ID);
+  if (needsLeo(HECTOR_ID)) {
+    hectorErrand = null;
+    return;
+  }
   if (hectorErrand.phase === "go") {
     const goal = deskGoal(hectorErrand.targetId);
     if (!goal) {
@@ -484,16 +505,33 @@ function tickHector(nowMs: number) {
     if (nowMs >= hectorErrand.until) hectorErrand = { ...hectorErrand, phase: "back", until: 0 };
     return;
   }
-  if (runtime.activity !== "desk" || runtime.pose === "walk") sendToDesk(runtime);
+  keepAtDesk(runtime);
   if (runtime.pose === "sit") hectorErrand = null;
 }
 
 let lastDecide = 0;
 
+/**
+ * First look at the data: everyone is already where their state says (queue
+ * included). Every change after that is walked.
+ */
+function placeEveryone() {
+  placed = true;
+  for (const runtime of runtimes.values()) {
+    const end = runtime.path[runtime.path.length - 1];
+    if (runtime.pose !== "walk" || !end) continue;
+    runtime.x = end.x;
+    runtime.z = end.z;
+    arrive(runtime);
+    if (runtime.activity === "absent") runtime.visible = false;
+  }
+}
+
 export function tickOffice(dt: number, nowMs = Date.now()) {
   initOfficeSim();
+  if (!worldReady()) return;
   const clock = new Date(nowMs);
-  const shouldDecide = nowMs - lastDecide > 400;
+  const shouldDecide = !placed || nowMs - lastDecide > 400;
   if (shouldDecide) {
     lastDecide = nowMs;
     syncWaitQueue();
@@ -501,11 +539,8 @@ export function tickOffice(dt: number, nowMs = Date.now()) {
   for (const agent of SEED_WORLD.agents) {
     const runtime = ensureRuntime(agent.id);
     if (shouldDecide) decide(runtime, nowMs, clock);
-    if (runtime.pose === "walk") followPath(runtime, dt);
+    if (placed && runtime.pose === "walk") followPath(runtime, dt);
   }
   if (shouldDecide) tickHector(nowMs);
-}
-
-export function walkPhase(runtime: AgentRuntime): number {
-  return (runtime.walkDistance / STEP) * Math.PI * 2;
+  if (!placed) placeEveryone();
 }

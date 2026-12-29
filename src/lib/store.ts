@@ -13,6 +13,7 @@ import {
   initOfficeSim,
   markAnswered,
   setLiveReader,
+  setWorldReady,
   startContact,
   startGlobalMeeting,
   startHectorErrand,
@@ -240,8 +241,13 @@ export const useQgStore = create<QgState>((set, get) => ({
         status: state?.status ?? "waiting_work",
         observedAt: state?.observedAt ?? new Date().toISOString(),
         needsInput: Boolean(state?.needsInput || state?.status === "needs_input"),
+        question: state?.question ?? null,
+        pendingValidations: get()
+          .validations.filter((item) => item.agentId === id && item.status === "pending")
+          .map((item) => item.id),
       };
     });
+    setWorldReady(() => get().voiceWorldPrimed || Boolean(get().loadError));
     const reads = loadReads();
     const unread: Record<string, number> = {};
     const grouped = get().messages;
@@ -388,7 +394,8 @@ export const useQgStore = create<QgState>((set, get) => ({
       reason: status === "needs_input" ? "validation" : "",
       source: "demo",
       link: previous?.link ?? null,
-      question: status === "needs_input" ? (summary ?? previous?.question ?? previous?.summary ?? "") : previous?.question ?? null,
+      // A question only stands while the agent waits for the answer.
+      question: status === "needs_input" ? (summary ?? previous?.question ?? previous?.summary ?? "") : null,
       observedAt: new Date().toISOString(),
       expiresAt: null,
       seenAt: new Date().toISOString(),
@@ -481,12 +488,14 @@ export const useQgStore = create<QgState>((set, get) => ({
     const current = get().validations.find((item) => item.id === id);
     if (!current) return;
     const decidedAt = new Date().toISOString();
+    let recorded = true;
     if (!get().demoMode) {
-      await fetch("/api/leo/validation", {
+      const response = await fetch("/api/leo/validation", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id, status, comment }),
       });
+      recorded = response.ok;
     }
     startHectorErrand(current.agentId);
     const message: LeoMessage = {
@@ -505,6 +514,12 @@ export const useQgStore = create<QgState>((set, get) => ({
       ),
       leoMessages: [...get().leoMessages, message],
     });
+    // Nothing else to decide for this agent: they leave the queue and walk back.
+    const more = get().validations.some((item) => item.agentId === current.agentId && item.status === "pending");
+    if (recorded && !more) {
+      if (get().demoMode) get().setAgentStatus(current.agentId, "working", "Dossier traité.");
+      markAnswered(current.agentId);
+    }
   },
 
   sendGrokChat: async (body) => {
