@@ -1,0 +1,25 @@
+import { ingestKeyAuthorized } from "@/lib/server/auth";
+import { getServiceClient, worldId } from "@/lib/server/supabase";
+import { webhookUrlAllowed } from "@/lib/server/webhook";
+
+export async function POST(request: Request) {
+  if (!ingestKeyAuthorized(request)) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+  const body = (await request.json().catch(() => null)) as { agent_id?: string; url?: string } | null;
+  if (!body?.agent_id || !body.url || !webhookUrlAllowed(body.url)) {
+    return Response.json({ error: "payload_invalide" }, { status: 400 });
+  }
+  const supabase = getServiceClient();
+  if (!supabase || !worldId()) {
+    return Response.json({ ok: true, demo: true });
+  }
+  const { error } = await supabase.from("agent_webhooks").upsert({
+    world_id: worldId(),
+    agent_id: body.agent_id,
+    url: body.url,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) return Response.json({ error: "write_failed" }, { status: 500 });
+  return Response.json({ ok: true });
+}
