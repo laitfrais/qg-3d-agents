@@ -2,7 +2,7 @@
 
 import { Billboard, Text } from "@react-three/drei";
 import { useMemo, useRef, type RefObject } from "react";
-import { ROOM_STYLE, WALLS, ZONE_LABELS } from "@/lib/building-plan";
+import { ROOM_STYLE, WALLS } from "@/lib/building-plan";
 import { LEO_LOOK } from "@/lib/avatar-looks";
 import { MAILBOXES } from "@/lib/office-plan";
 import { getMailboxFlags } from "@/lib/office-sim";
@@ -11,59 +11,82 @@ import { InstancedBoxes, type BoxInstance } from "./InstancedBoxes";
 import { Furniture } from "./Furniture";
 import { CharacterModel } from "./CharacterModel";
 import { LEO_MODEL } from "@/lib/character-models";
+import { BrandMark, DoorPlate } from "./BrandMark";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
-const FLOORS: Array<{ id: string; x: number; z: number; w: number; d: number }> = [
-  { id: "corridor-n", x: 0, z: -7.0, w: 53.2, d: 3.0 },
-  { id: "corridor-s", x: 0, z: 8.2, w: 53.2, d: 5.6 },
-  { id: "corridor-w", x: -22.4, z: 15.6, w: 8.6, d: 9.2 },
-  { id: "corridor-e", x: 22.4, z: 15.6, w: 8.6, d: 9.2 },
-  { id: "vilaoui", x: -17.5, z: -14.4, w: 18.2, d: 11.6 },
-  { id: "bedrock", x: 17.5, z: -14.4, w: 18.2, d: 11.6 },
-  { id: "direction", x: -17.5, z: 0, w: 18.2, d: 10.6 },
-  { id: "leo", x: 0, z: 0, w: 16.2, d: 10.6 },
-  { id: "palajava", x: 17.5, z: 0, w: 18.2, d: 10.6 },
-  { id: "recube", x: 0, z: 15.7, w: 35.6, d: 8.8 },
+const FLOORS: Array<{ id: string; x: number; z: number; w: number; d: number; style: string }> = [
+  { id: "corridor-n", x: 0, z: -7.0, w: 53.2, d: 3.0, style: "corridor" },
+  { id: "corridor-s", x: 0, z: 8.2, w: 53.2, d: 5.6, style: "corridor" },
+  { id: "corridor-w", x: -22.4, z: 15.6, w: 8.6, d: 9.2, style: "corridor" },
+  { id: "corridor-e", x: 22.4, z: 15.6, w: 8.6, d: 9.2, style: "corridor" },
+  { id: "leo-approach", x: 0, z: 4.35, w: 10.6, d: 2.3, style: "corridor" },
+  { id: "leo-alcove", x: 0, z: -4.85, w: 10.6, d: 1.3, style: "corridor" },
+  { id: "vilaoui", x: -17.5, z: -14.4, w: 18.2, d: 11.6, style: "vilaoui" },
+  { id: "bedrock-pala", x: 13.15, z: -14.4, w: 9.3, d: 11.6, style: "palajava" },
+  { id: "bedrock-ng", x: 22.35, z: -14.4, w: 9.1, d: 11.6, style: "bedrock-ng" },
+  { id: "direction", x: -16.0, z: 0, w: 21.0, d: 10.6, style: "direction" },
+  { id: "leo", x: 0, z: -0.5, w: 10.6, d: 7.2, style: "leo" },
+  { id: "palajava", x: 16.0, z: 0, w: 21.0, d: 10.6, style: "palajava" },
+  { id: "recube", x: 0, z: 15.7, w: 35.6, d: 8.8, style: "recube" },
 ];
 
-const PLATES: Array<{ label: string; x: number; z: number; color: string }> = [
-  { label: "Bureau de Léo", x: 0, z: 5.9, color: ROOM_STYLE.leo.accent },
-  { label: ZONE_LABELS.direction, x: -18.2, z: 5.9, color: ROOM_STYLE.direction.accent },
-  { label: ZONE_LABELS.vilaoui, x: -18.2, z: -8.1, color: ROOM_STYLE.vilaoui.accent },
-  { label: ZONE_LABELS.bedrock, x: 17.2, z: -8.1, color: ROOM_STYLE.bedrock.accent },
-  { label: ZONE_LABELS.palajava, x: 17.2, z: 5.9, color: ROOM_STYLE.palajava.accent },
-  { label: ZONE_LABELS.recube, x: 0, z: 11.5, color: ROOM_STYLE.recube.accent },
-];
+const FLOOR_COLOR: Record<string, string> = {
+  corridor: ROOM_STYLE.corridor.floor,
+  vilaoui: ROOM_STYLE.vilaoui.floor,
+  palajava: ROOM_STYLE.palajava.floor,
+  "bedrock-ng": "#16142e",
+  direction: ROOM_STYLE.direction.floor,
+  leo: ROOM_STYLE.leo.floor,
+  recube: ROOM_STYLE.recube.floor,
+};
 
 const LIGHTS: Array<{ x: number; z: number; color: string }> = [
-  { x: 0, z: 0, color: ROOM_STYLE.leo.light },
-  { x: -17.5, z: 0, color: ROOM_STYLE.direction.light },
+  { x: 0, z: -0.4, color: ROOM_STYLE.leo.light },
+  { x: -16.0, z: 0, color: ROOM_STYLE.direction.light },
   { x: -17.5, z: -14.4, color: ROOM_STYLE.vilaoui.light },
-  { x: 17.5, z: -14.4, color: ROOM_STYLE.bedrock.light },
-  { x: 17.5, z: 0, color: ROOM_STYLE.palajava.light },
+  { x: 13.2, z: -14.4, color: ROOM_STYLE.palajava.light },
+  { x: 22.2, z: -14.4, color: "#d9d7ff" },
+  { x: 16.0, z: 0, color: ROOM_STYLE.palajava.light },
   { x: 0, z: 15.7, color: ROOM_STYLE.recube.light },
   { x: 0, z: 8.2, color: ROOM_STYLE.corridor.light },
 ];
 
+function wallStyle(id: string): string {
+  if (id.startsWith("leo")) return ROOM_STYLE.leo.wall;
+  if (id.startsWith("vilaoui")) return ROOM_STYLE.vilaoui.wall;
+  if (id.startsWith("java")) return ROOM_STYLE.palajava.wall;
+  if (id === "bedrock-s-b" || id.startsWith("bedrock-ng")) return ROOM_STYLE["bedrock-ng"].wall;
+  if (id.startsWith("bedrock")) return ROOM_STYLE.bedrock.wall;
+  if (id.startsWith("recube")) return ROOM_STYLE.recube.wall;
+  if (id.startsWith("dir")) return ROOM_STYLE.direction.wall;
+  return "#e7e1d6";
+}
+
+function cutaway(id: string): boolean {
+  return id.includes("-s-") || id.startsWith("leo-s") || id === "outer-s";
+}
+
 export function Building() {
   const showCeiling = useQgStore((state) => state.cameraMode === "fpv");
+  const aerial = useQgStore((state) => state.cameraMode === "aerial");
   const walls = useMemo<BoxInstance[]>(
     () =>
       WALLS.map((segment) => {
         const len = Math.hypot(segment.bx - segment.ax, segment.bz - segment.az);
+        const height = aerial && cutaway(segment.id) ? 1.05 : segment.height;
         return {
           x: (segment.ax + segment.bx) / 2,
-          y: segment.height / 2,
+          y: height / 2,
           z: (segment.az + segment.bz) / 2,
           sx: segment.thickness,
-          sy: segment.height,
+          sy: height,
           sz: Math.max(len, 0.05),
           rotY: Math.atan2(segment.bx - segment.ax, segment.bz - segment.az),
-          color: segment.exterior ? "#e7e1d6" : "#f3efe6",
+          color: wallStyle(segment.id),
         };
       }),
-    [],
+    [aerial],
   );
 
   const flagL = useRef<THREE.Mesh>(null);
@@ -86,16 +109,12 @@ export function Building() {
       </mesh>
 
       {FLOORS.map((floor) => (
-        <mesh
-          key={floor.id}
-          position={[floor.x, 0.01, floor.z]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          receiveShadow
-        >
+        <mesh key={floor.id} position={[floor.x, 0.01, floor.z]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
           <planeGeometry args={[floor.w, floor.d]} />
-          <meshStandardMaterial color={ROOM_STYLE[floor.id.startsWith("corridor") ? "corridor" : floor.id].floor} roughness={0.88} />
+          <meshStandardMaterial color={FLOOR_COLOR[floor.style]} roughness={floor.style === "leo" ? 0.62 : 0.88} />
         </mesh>
       ))}
+      <Parquet />
 
       <InstancedBoxes items={walls} color="#efeae1" castShadow receiveShadow />
       <Furniture />
@@ -103,20 +122,41 @@ export function Building() {
       <LeoAvatar />
       <ValidationPile />
       <GrokTerminal />
-      <ProjectPanel x={14.5} z={-19.6} label="Paladium Bedrock" color="#34d399" />
-      <ProjectPanel x={21.9} z={-19.6} label="NationsGlory Bedrock" color="#6ee7b7" />
-      <ProjectPanel x={17.6} z={-4.9} label="Paladium Java" color="#f59e0b" />
 
-      {PLATES.map((plate) => (
-        <Billboard key={plate.label} position={[plate.x, 2.55, plate.z]}>
-          <Text fontSize={0.38} color={plate.color} anchorX="center" anchorY="middle" outlineWidth={0.02} outlineColor="#0b1220">
-            {plate.label}
-          </Text>
-        </Billboard>
-      ))}
+      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Salle Vilaoui" position={[-26.7, 1.7, -14.4]} rotationY={Math.PI / 2} color="#c7d2fe" />
+      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Vilaoui" position={[-17.5, 1.75, -20.2]} width={1.25} color="#c7d2fe" />
+      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Vilaoui" position={[-18.2, 1.55, -8.62]} rotationY={Math.PI} width={0.7} color="#c7d2fe" />
+      <DoorPlate label="Salle Vilaoui" position={[-18.2, 2.15, -8.35]} color="#818cf8" />
+
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium Bedrock" position={[13.2, 1.75, -20.2]} width={1.2} color="#ffd7bf" />
+      <BrandMark url="/brand/nationsglory/logo-icon.png" label="NationsGlory Bedrock" position={[22.2, 1.75, -20.2]} width={1.2} color="#d9d7ff" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium Bedrock" position={[8.55, 1.7, -14.4]} rotationY={Math.PI / 2} color="#ffd7bf" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[12.4, 1.55, -8.62]} rotationY={Math.PI} width={0.7} color="#ffd7bf" />
+      <BrandMark url="/brand/nationsglory/logo-icon.png" label="NationsGlory Bedrock" position={[26.7, 1.7, -14.4]} rotationY={-Math.PI / 2} color="#d9d7ff" />
+      <BrandMark url="/brand/nationsglory/logo-icon.png" label="NationsGlory" position={[23.4, 1.55, -8.62]} rotationY={Math.PI} width={0.7} color="#d9d7ff" />
+      <DoorPlate label="Paladium Bedrock" position={[13.2, 2.15, -8.35]} color="#ff5c00" />
+      <DoorPlate label="NationsGlory Bedrock" position={[22.2, 2.15, -8.35]} color="#6864ff" />
+      <mesh position={[17.7, 0.04, -14.4]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.18, 11.2]} />
+        <meshStandardMaterial color="#f8fafc" />
+      </mesh>
+
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Salle PalaJava" position={[16.0, 1.75, -5.22]} width={1.25} color="#ffd7bf" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[26.7, 1.7, 0]} rotationY={-Math.PI / 2} color="#ffd7bf" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[17.2, 1.55, 5.38]} rotationY={Math.PI} width={0.7} color="#ffd7bf" />
+      <DoorPlate label="Salle PalaJava" position={[17.2, 2.15, 5.72]} color="#ff5c00" />
+
+      <BrandMark url="/brand/recube/logo-horizontal.png" label="Salle Recube" position={[-17.7, 1.7, 15.7]} rotationY={Math.PI / 2} width={2.3} height={0.58} />
+      <BrandMark url="/brand/recube/logo-icon.png" label="Salle Recube" position={[0, 1.75, 20.28]} rotationY={Math.PI} width={1.35} color="#ddd6fe" />
+      <BrandMark url="/brand/recube/logo-horizontal.png" label="Recube" position={[-8, 1.7, 20.28]} rotationY={Math.PI} width={2.4} height={0.6} />
+      <BrandMark url="/brand/recube/logo-icon.png" label="Recube" position={[-2.3, 1.7, 11.28]} width={0.85} color="#ddd6fe" />
+      <DoorPlate label="Salle Recube" position={[0, 2.2, 10.95]} color="#7c3aed" />
+
+      <DoorPlate label="Bureau de Léo" position={[0, 2.05, 3.38]} color="#f8e7b0" />
+      <DoorPlate label="Antichambre Direction" position={[-18.2, 2.15, 5.72]} color="#cbd5e1" />
 
       {LIGHTS.map((light) => (
-        <pointLight key={`${light.x}-${light.z}`} position={[light.x, 2.7, light.z]} intensity={18} distance={16} color={light.color} />
+        <pointLight key={`${light.x}-${light.z}`} position={[light.x, 2.7, light.z]} intensity={16} distance={14} color={light.color} />
       ))}
 
       {showCeiling ? (
@@ -138,12 +178,45 @@ export function Building() {
   );
 }
 
+function Parquet() {
+  const texture = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#6b4a2e";
+    ctx.fillRect(0, 0, 256, 256);
+    for (let row = 0; row < 8; row += 1) {
+      for (let col = 0; col < 4; col += 1) {
+        const shade = 92 + ((row * 17 + col * 11) % 28);
+        ctx.fillStyle = `rgb(${shade + 28}, ${shade - 8}, ${shade - 36})`;
+        ctx.fillRect(col * 64 + (row % 2) * 8, row * 32, 60, 28);
+      }
+    }
+    const map = new THREE.CanvasTexture(canvas);
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(6, 4);
+    map.colorSpace = THREE.SRGBColorSpace;
+    return map;
+  }, []);
+  if (!texture) return null;
+  return (
+    <mesh position={[0, 0.02, -0.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <planeGeometry args={[10.4, 7.0]} />
+      <meshStandardMaterial map={texture} roughness={0.55} />
+    </mesh>
+  );
+}
+
 function LeoAvatar() {
   return (
-    <group position={[0, 0, -2.2]} rotation={[0, 0, 0]}>
+    <group position={[0, 0, -2.62]} rotation={[0, 0, 0]}>
       <CharacterModel url={LEO_MODEL} look={LEO_LOOK} pose="sit" />
-      <Billboard position={[0, 2.15, 0]}>
-        <Text fontSize={0.28} color="#f8e7b0" anchorX="center" outlineWidth={0.015} outlineColor="#0b1220">
+      <Billboard position={[0, 2.2, 0]}>
+        <Text fontSize={0.18} color="#f8e7b0" anchorX="center" outlineWidth={0.012} outlineColor="#0b1220">
           Léo
         </Text>
       </Billboard>
@@ -154,22 +227,33 @@ function LeoAvatar() {
 function ValidationPile() {
   const pending = useQgStore((state) => state.validations.filter((item) => item.status === "pending").length);
   const openDesk = useQgStore((state) => state.openDesk);
-  const height = Math.max(0.06, Math.min(0.7, pending * 0.08));
+  const count = Math.max(pending, 1);
   return (
     <group
-      position={[-0.85, 0.82, -1.35]}
+      position={[-0.82, 0.86, -1.28]}
       onClick={(event) => {
         event.stopPropagation();
         openDesk("validations");
       }}
     >
-      <mesh castShadow>
-        <boxGeometry args={[0.42, height, 0.32]} />
-        <meshStandardMaterial color={pending > 0 ? "#d6b25e" : "#8a8175"} />
+      {Array.from({ length: Math.min(count, 6) }, (_, index) => (
+        <mesh key={index} position={[index * 0.012, 0.015 + index * 0.028, index * 0.008]} rotation={[0, (index % 2 === 0 ? 1 : -1) * 0.08, 0]} castShadow>
+          <boxGeometry args={[0.42, 0.035, 0.52]} />
+          <meshStandardMaterial color={index % 2 === 0 ? "#c9842a" : "#8d4e16"} />
+        </mesh>
+      ))}
+      <mesh position={[0.2, 0.22, 0]}>
+        <sphereGeometry args={[0.09, 12, 12]} />
+        <meshStandardMaterial color="#d6b25e" />
       </mesh>
-      <Billboard position={[0, height / 2 + 0.28, 0]}>
-        <Text fontSize={0.14} color="#f8e7b0" anchorX="center" outlineWidth={0.01} outlineColor="#0b1220">
-          {pending} dossier{pending > 1 ? "s" : ""}
+      <Billboard position={[0.2, 0.22, 0.1]}>
+        <Text fontSize={0.1} color="#1a140e" anchorX="center" anchorY="middle">
+          {pending}
+        </Text>
+      </Billboard>
+      <Billboard position={[0, 0.48, 0]}>
+        <Text fontSize={0.12} color="#f8e7b0" anchorX="center" outlineWidth={0.01} outlineColor="#1a140e">
+          {pending} dossiers
         </Text>
       </Billboard>
     </group>
@@ -180,39 +264,25 @@ function GrokTerminal() {
   const openDesk = useQgStore((state) => state.openDesk);
   return (
     <group
-      position={[1.15, 0, -1.7]}
+      position={[1.55, 0, -3.15]}
       onClick={(event) => {
         event.stopPropagation();
         openDesk("grok");
       }}
     >
       <mesh position={[0, 0.55, 0]} castShadow>
-        <boxGeometry args={[0.7, 1.1, 0.28]} />
+        <boxGeometry args={[0.55, 1.1, 0.28]} />
         <meshStandardMaterial color="#1b2430" />
       </mesh>
-      <mesh position={[0, 0.85, 0.15]}>
-        <boxGeometry args={[0.52, 0.34, 0.02]} />
+      <mesh position={[0, 0.82, 0.15]}>
+        <boxGeometry args={[0.4, 0.28, 0.02]} />
         <meshStandardMaterial color="#5b8cff" emissive="#1d4ed8" emissiveIntensity={0.4} />
       </mesh>
-      <Billboard position={[0, 1.35, 0]}>
-        <Text fontSize={0.16} color="#dbeafe" anchorX="center" outlineWidth={0.01} outlineColor="#0b1220">
+      <Billboard position={[0, 1.28, 0]}>
+        <Text fontSize={0.12} color="#dbeafe" anchorX="center" outlineWidth={0.01} outlineColor="#0b1220">
           Grok Bot
         </Text>
       </Billboard>
-    </group>
-  );
-}
-
-function ProjectPanel({ x, z, label, color }: { x: number; z: number; label: string; color: string }) {
-  return (
-    <group position={[x, 1.7, z]}>
-      <mesh>
-        <boxGeometry args={[2.4, 0.7, 0.08]} />
-        <meshStandardMaterial color="#0f172a" />
-      </mesh>
-      <Text position={[0, 0, 0.06]} fontSize={0.18} color={color} anchorX="center" anchorY="middle">
-        {label}
-      </Text>
     </group>
   );
 }

@@ -80,7 +80,7 @@ export function CharacterModel({
     const size = new THREE.Vector3();
     box.getSize(size);
     const measured = size.y > 0.8 && size.y < 3.2 ? size.y : 1.82;
-    const scale = 1.72 / measured;
+    const scale = 1.84 / measured;
     cloned.scale.setScalar(scale);
     cloned.position.y = 0;
     return cloned;

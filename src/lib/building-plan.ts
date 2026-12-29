@@ -79,21 +79,22 @@ export const WALLS: WallSeg[] = [
   wall("bedrock-s-b", 18.2, -8.5, 27, -8.5),
 
   wall("dir-n-a", -27, -5.5, -19.2, -5.5),
-  wall("dir-n-b", -17.2, -5.5, -8.3, -5.5),
-  wall("dir-e-a", -8.3, -5.5, -8.3, -1.1),
-  wall("dir-e-b", -8.3, 0.9, -8.3, 5.5),
+  wall("dir-n-b", -17.2, -5.5, -5.4, -5.5),
+  wall("dir-e-a", -5.4, -5.5, -5.4, -0.7),
+  wall("dir-e-b", -5.4, 0.9, -5.4, 5.5),
   wall("dir-s-a", -27, 5.5, -19.2, 5.5),
-  wall("dir-s-b", -17.2, 5.5, -8.3, 5.5),
+  wall("dir-s-b", -17.2, 5.5, -5.4, 5.5),
 
-  wall("leo-n", -8.3, -5.5, 8.3, -5.5),
-  wall("leo-s-a", -8.3, 5.5, -1.1, 5.5),
-  wall("leo-s-b", 1.1, 5.5, 8.3, 5.5),
-  wall("leo-e-a", 8.3, -5.5, 8.3, -1.1),
-  wall("leo-e-b", 8.3, 0.9, 8.3, 5.5),
+  wall("leo-back", -5.4, -5.5, 5.4, -5.5),
+  wall("leo-n", -5.4, -4.2, 5.4, -4.2),
+  wall("leo-s-a", -5.4, 3.2, -1.05, 3.2),
+  wall("leo-s-b", 1.05, 3.2, 5.4, 3.2),
+  wall("leo-e-a", 5.4, -5.5, 5.4, -0.7),
+  wall("leo-e-b", 5.4, 0.9, 5.4, 5.5),
 
-  wall("java-n-a", 8.3, -5.5, 16.2, -5.5),
+  wall("java-n-a", 5.4, -5.5, 16.2, -5.5),
   wall("java-n-b", 18.2, -5.5, 27, -5.5),
-  wall("java-s-a", 8.3, 5.5, 16.2, 5.5),
+  wall("java-s-a", 5.4, 5.5, 16.2, 5.5),
   wall("java-s-b", 18.2, 5.5, 27, 5.5),
 
   wall("recube-n-a", -18, 11.1, -1.1, 11.1),
@@ -135,12 +136,12 @@ export function pointWalkableBase(x: number, z: number): boolean {
 }
 
 export const ZONE_BOUNDS: Record<string, WalkRect> = {
-  leo: { id: "leo", minX: -8.1, maxX: 8.1, minZ: -5.3, maxZ: 5.3 },
-  waiting: { id: "waiting", minX: -5, maxX: 5, minZ: 5.7, maxZ: 10.4 },
-  direction: { id: "direction", minX: -26.6, maxX: -8.5, minZ: -5.3, maxZ: 5.3 },
+  leo: { id: "leo", minX: -5.2, maxX: 5.2, minZ: -4.0, maxZ: 3.0 },
+  waiting: { id: "waiting", minX: -3.2, maxX: 3.2, minZ: 1.5, maxZ: 2.8 },
+  direction: { id: "direction", minX: -26.6, maxX: -5.6, minZ: -5.3, maxZ: 5.3 },
   vilaoui: { id: "vilaoui", minX: -26.6, maxX: -8.5, minZ: -20.1, maxZ: -8.7 },
   bedrock: { id: "bedrock", minX: 8.5, maxX: 26.6, minZ: -20.1, maxZ: -8.7 },
-  palajava: { id: "palajava", minX: 8.5, maxX: 26.6, minZ: -5.3, maxZ: 5.3 },
+  palajava: { id: "palajava", minX: 5.6, maxX: 26.6, minZ: -5.3, maxZ: 5.3 },
   recube: { id: "recube", minX: -17.8, maxX: 17.8, minZ: 11.3, maxZ: 20.1 },
   corridor: { id: "corridor", minX: -26.6, maxX: 26.6, minZ: -8.3, maxZ: 10.9 },
 };
@@ -157,7 +158,7 @@ export const ZONE_LABELS: Record<string, string> = {
 
 export const ZONE_FOCUS: Record<string, { x: number; z: number }> = {
   overview: { x: 0, z: 0 },
-  leo: { x: 0, z: 1.2 },
+  leo: { x: 0, z: -0.4 },
   waiting: { x: 0, z: 7.6 },
   direction: { x: -17.2, z: 0 },
   vilaoui: { x: -17.4, z: -14.2 },
@@ -177,12 +178,13 @@ export const ROOM_KEYS: Record<string, string> = {
   "6": "vilaoui",
 };
 
-export const ROOM_STYLE: Record<string, { floor: string; accent: string; light: string }> = {
-  leo: { floor: "#3f3428", accent: "#d6b25e", light: "#ffe2b0" },
-  direction: { floor: "#2c3344", accent: "#94a3b8", light: "#dbe4f0" },
-  vilaoui: { floor: "#1e1b4b", accent: "#818cf8", light: "#c7d2fe" },
-  bedrock: { floor: "#1f3a34", accent: "#34d399", light: "#bbf7d0" },
-  palajava: { floor: "#3b2a1a", accent: "#f59e0b", light: "#fde68a" },
-  recube: { floor: "#2e1065", accent: "#7c3aed", light: "#ddd6fe" },
-  corridor: { floor: "#3a342c", accent: "#a8a29e", light: "#f5f5f4" },
+export const ROOM_STYLE: Record<string, { floor: string; wall: string; accent: string; light: string }> = {
+  leo: { floor: "#6b4a2e", wall: "#d8c3a4", accent: "#d6b25e", light: "#ffe2b0" },
+  direction: { floor: "#2c3344", wall: "#e7e1d6", accent: "#94a3b8", light: "#dbe4f0" },
+  vilaoui: { floor: "#1e1b4b", wall: "#312e81", accent: "#818cf8", light: "#c7d2fe" },
+  bedrock: { floor: "#1a120e", wall: "#3f2414", accent: "#ff5c00", light: "#ffd7bf" },
+  "bedrock-ng": { floor: "#16142e", wall: "#24214a", accent: "#6864ff", light: "#d9d7ff" },
+  palajava: { floor: "#2a160c", wall: "#3f2414", accent: "#ff5c00", light: "#ffd7bf" },
+  recube: { floor: "#2e1065", wall: "#4c1d95", accent: "#7c3aed", light: "#ddd6fe" },
+  corridor: { floor: "#3a342c", wall: "#e7e1d6", accent: "#a8a29e", light: "#f5f5f4" },
 };

@@ -20,7 +20,6 @@ import { agentDisplayName, isStale } from "@/lib/display";
 import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus } from "@/lib/status";
 import { useQgStore } from "@/lib/store";
 import type { DisplayStatus } from "@/lib/types";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -146,8 +145,13 @@ export function QgHud() {
   return (
     <TooltipProvider>
       <div className="pointer-events-none absolute inset-0 z-10 text-[#e8eef8]">
-        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28 }}>
-          <Card className="pointer-events-auto absolute left-3 right-3 top-3 flex flex-wrap items-center gap-2 px-3 py-2">
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28 }}
+          className="pointer-events-none absolute left-3 right-3 top-3 z-20 flex flex-col gap-2"
+        >
+          <Card className="pointer-events-auto flex flex-wrap items-center gap-2 px-3 py-2">
             <div className="mr-2">
               <div className="text-sm font-semibold">QG 3D des agents IA</div>
               <div className="text-[11px] text-[#93a4bd]">
@@ -155,15 +159,9 @@ export function QgHud() {
                 {now ? new Date(now).toLocaleTimeString("fr-FR") : "--:--:--"}
               </div>
             </div>
-            {ORDER.map((status) => (
-              <Badge key={status} style={{ color: STATUS_COLOR[status] }}>
-                {STATUS_LABEL[status]} {counts[status]}
-              </Badge>
-            ))}
             <Button
               size="sm"
-              variant="outline"
-              className="border-[#d6b25e]/50 text-[#f8e7b0]"
+              className="bg-[#d6b25e] text-[#1a140e] hover:bg-[#e4c57a]"
               onClick={() => {
                 setFocusZone("leo");
                 openDesk("reply");
@@ -171,10 +169,18 @@ export function QgHud() {
             >
               {waiting.length} agent{waiting.length > 1 ? "s" : ""} attend{waiting.length > 1 ? "ent" : ""} devant ton bureau
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => openDesk("validations")}>
+            <Button size="sm" className="bg-[#7c3aed] text-white hover:bg-[#6d28d9]" onClick={() => openDesk("validations")}>
               <FolderOpen className="h-3.5 w-3.5" />
               {pendingFiles} dossier{pendingFiles > 1 ? "s" : ""}
             </Button>
+            <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/25 px-2 py-1">
+              {ORDER.map((status) => (
+                <span key={status} className="flex items-center gap-1 px-1 text-[11px]" style={{ color: STATUS_COLOR[status] }} title={STATUS_LABEL[status]}>
+                  <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: STATUS_COLOR[status] }} />
+                  {counts[status]}
+                </span>
+              ))}
+            </div>
             <Button size="sm" variant="secondary" onClick={() => openDesk("grok")}>
               Grok Bot
             </Button>
@@ -208,18 +214,17 @@ export function QgHud() {
               ) : null}
             </div>
           </Card>
+          {demoMode ? (
+            <Card className="pointer-events-auto border-[#f0b429]/40 px-4 py-2 text-sm text-[#f0b429]">
+              Mode démo : aucune clé serveur Supabase. Les statuts affichés sont des exemples locaux, pas l&apos;équipe en production.
+            </Card>
+          ) : null}
+          {loadError ? (
+            <Card className="pointer-events-auto border-[#f07178]/40 px-4 py-2 text-sm text-[#f07178]">
+              Impossible de lire les statuts. Vérifier la clé serveur, les migrations et l&apos;Edge Function.
+            </Card>
+          ) : null}
         </motion.div>
-
-        {demoMode ? (
-          <Card className="pointer-events-auto absolute left-3 right-3 top-[5.4rem] z-20 border-[#f0b429]/40 px-4 py-2 text-sm text-[#f0b429]">
-            Mode démo : aucune clé serveur Supabase. Les statuts affichés sont des exemples locaux, pas l&apos;équipe en production.
-          </Card>
-        ) : null}
-        {loadError ? (
-          <Card className="pointer-events-auto absolute left-3 right-3 top-[5.4rem] z-20 border-[#f07178]/40 px-4 py-2 text-sm text-[#f07178]">
-            Impossible de lire les statuts. Vérifier la clé serveur, les migrations et l&apos;Edge Function.
-          </Card>
-        ) : null}
 
         {meeting.active ? (
           <Card className="pointer-events-auto absolute left-1/2 top-24 -translate-x-1/2 border-[#7c3aed]/40 px-4 py-2 text-sm">
@@ -232,7 +237,7 @@ export function QgHud() {
           </Card>
         ) : null}
 
-        <Card className="pointer-events-auto absolute left-3 top-36 w-72 p-3">
+        <Card className="pointer-events-auto absolute left-3 top-44 w-72 p-3">
           <div className="mb-2 flex items-center gap-2 text-sm font-medium">
             <MessageSquare className="h-4 w-4 text-[#818cf8]" />
             File d&apos;attente
@@ -281,7 +286,7 @@ export function QgHud() {
         </Card>
 
         {actionsOpen ? (
-          <Card className="pointer-events-auto absolute right-3 top-24 w-56 p-2 text-sm">
+          <Card className="pointer-events-auto absolute right-3 top-36 w-56 p-2 text-sm">
             {Object.entries(ZONE_LABELS).map(([id, label]) => (
               <button
                 key={id}
@@ -387,7 +392,7 @@ function DemoPanel() {
   const [agentId, setAgentId] = useState(agents[0]?.id ?? "");
 
   return (
-    <Card className="pointer-events-auto absolute right-3 top-24 w-72 p-3 text-sm">
+    <Card className="pointer-events-auto absolute right-3 top-36 w-72 p-3 text-sm">
       <div className="mb-2 font-medium">Mode démo local</div>
       <p className="mb-2 text-xs text-[#93a4bd]">Aucune écriture réseau. Les changements restent dans cet onglet.</p>
       <select

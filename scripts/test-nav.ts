@@ -32,19 +32,19 @@ for (const box of Object.values(MAILBOXES)) {
   if (path.length === 0) failures.push(`no path to ${box.id}`);
 }
 
-const toOffice = findPath(-17.4, -15.8, 0, 7.3, grid);
+const toOffice = findPath(-17.4, -15.8, -1.15, 2.15, grid);
 if (toOffice.length === 0) failures.push("no path from Salle Vilaoui to Bureau de Léo");
 
-const bedrock = findPath(13.2, -15.6, 0, 7.3, grid);
+const bedrock = findPath(13.2, -15.6, -1.15, 2.15, grid);
 if (bedrock.length === 0) failures.push("no path from Salle Bedrock to the waiting area");
 
 const recube = findPath(-5.4, 16.2, 17.6, 0.4, grid);
 if (recube.length === 0) failures.push("no path from Salle Recube to Salle PalaJava");
 
-const speak = findPath(0, 7.3, 0, 0.9, grid);
+const speak = findPath(-1.15, 2.15, 0, -0.45, grid);
 if (speak.length === 0) failures.push("no path from the waiting line to Léo's desk");
 
-const hector = findPath(3.4, -0.7, -17.4, -15.8, grid);
+const hector = findPath(3.25, -2.57, -17.4, -15.8, grid);
 if (hector.length === 0) failures.push("no path from Hector's desk to Salle Vilaoui");
 
 console.log(

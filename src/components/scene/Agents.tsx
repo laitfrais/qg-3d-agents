@@ -30,7 +30,6 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
   const ring = useRef<THREE.Mesh>(null);
   const selectAgent = useQgStore((state) => state.selectAgent);
   const selected = useQgStore((state) => state.selectedAgentId === agent.id);
-  const aerial = useQgStore((state) => state.cameraMode === "aerial");
   const state = useQgStore((store) => store.states[agent.id]);
   const staleHours = useQgStore((store) => store.staleHours);
   const demoMode = useQgStore((store) => store.demoMode);
@@ -110,51 +109,50 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
       </Suspense>
 
       {shown ? (
-        <Billboard position={[0, 2.15, 0]}>
+        <Billboard position={[0, 2.28, 0]}>
           {inQueue ? (
             <Suspense fallback={null}>
               <PhotoBadge
                 url={`/avatars/${agent.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()}.png`}
-                y={aerial ? 0.72 : 0.42}
+                y={0.38}
               />
             </Suspense>
           ) : null}
-          <Text fontSize={aerial ? 0.42 : 0.16} color={stale ? "#9ca3af" : "#f4f7fb"} anchorX="center" anchorY="middle" outlineWidth={0.02} outlineColor="#101826">
+          <Text fontSize={0.16} color={stale ? "#9ca3af" : "#f4f7fb"} anchorX="center" anchorY="middle" outlineWidth={0.012} outlineColor="#101826">
             {agent.name}
           </Text>
+          <mesh position={[-0.28, -0.2, 0]}>
+            <circleGeometry args={[0.045, 12]} />
+            <meshBasicMaterial color={STATUS_COLOR[labelStatus]} />
+          </mesh>
           <Text
-            position={[0, aerial ? -0.38 : -0.2, 0]}
-            fontSize={aerial ? 0.32 : 0.13}
+            position={[0.04, -0.2, 0]}
+            fontSize={0.11}
             color={STATUS_COLOR[labelStatus]}
             anchorX="center"
             anchorY="middle"
-            outlineWidth={0.01}
+            outlineWidth={0.008}
             outlineColor="#101826"
           >
             {note ?? (stale ? "Silencieux" : STATUS_LABEL[labelStatus])}
           </Text>
           {state?.needsInput && !note ? (
-            <Text position={[0, aerial ? 0.42 : 0.28, 0]} fontSize={aerial ? 0.46 : 0.28} color="#f0b429" anchorX="center" outlineWidth={0.02} outlineColor="#0b1220">
+            <Text position={[0, 0.28, 0]} fontSize={0.22} color="#f0b429" anchorX="center" outlineWidth={0.012} outlineColor="#0b1220">
               ?
             </Text>
           ) : null}
-          {labelStatus === "error" ? (
-            <Text position={[0.42, 0.1, 0]} fontSize={0.28} color="#f07178" anchorX="center">
-              !
-            </Text>
-          ) : null}
           {speaking && (state?.question || state?.summary) ? (
-            <Text position={[0, aerial ? -0.82 : -0.48, 0]} fontSize={aerial ? 0.2 : 0.12} color="#fff4d6" anchorX="center" maxWidth={3.6}>
+            <Text position={[0, -0.46, 0]} fontSize={0.12} color="#fff4d6" anchorX="center" maxWidth={2.8}>
               {state.question || state.summary}
             </Text>
           ) : null}
           {runtime?.badge === "consigne de Léo" ? (
-            <Text position={[0, aerial ? -0.82 : -0.48, 0]} fontSize={0.14} color="#f8e7b0" anchorX="center">
+            <Text position={[0, -0.46, 0]} fontSize={0.12} color="#f8e7b0" anchorX="center">
               consigne de Léo
             </Text>
           ) : null}
           {hovered && state?.summary && !speaking ? (
-            <Text position={[0, aerial ? -0.78 : -0.42, 0]} fontSize={aerial ? 0.22 : 0.12} color="#e8eef8" anchorX="center" maxWidth={4}>
+            <Text position={[0, -0.42, 0]} fontSize={0.11} color="#e8eef8" anchorX="center" maxWidth={2.8}>
               {state.summary}
             </Text>
           ) : null}

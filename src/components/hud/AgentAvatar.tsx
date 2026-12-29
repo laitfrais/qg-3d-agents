@@ -7,9 +7,9 @@ import type { AgentRecord } from "@/lib/types";
 
 export function AgentAvatar({ agent, size = 28 }: { agent: AgentRecord; size?: number }) {
   const local = `/avatars/${agent.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()}.png`;
-  const preferred = agent.avatarUrl || local;
+  const remote = agent.avatarUrl && agent.avatarUrl !== local ? agent.avatarUrl : null;
   const [failedId, setFailedId] = useState<string | null>(null);
-  const src = failedId === agent.id ? local : preferred;
+  const src = failedId === agent.id && remote ? remote : local;
 
   return (
     <Avatar style={{ width: size, height: size }}>
@@ -17,7 +17,7 @@ export function AgentAvatar({ agent, size = 28 }: { agent: AgentRecord; size?: n
         src={src}
         alt=""
         onError={() => {
-          if (src !== local) setFailedId(agent.id);
+          if (remote && src === local) setFailedId(agent.id);
         }}
       />
       <AvatarFallback>{agentInitials(agent.name)}</AvatarFallback>

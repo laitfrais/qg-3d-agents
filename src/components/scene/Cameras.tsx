@@ -4,10 +4,9 @@ import { OrbitControls } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { WALL_BOXES, pointInAabb } from "@/lib/building-plan";
+import { WALL_BOXES, pointInAabb, ZONE_FOCUS } from "@/lib/building-plan";
 import { FIRST_PERSON_OBSTACLES } from "@/lib/office-plan";
 import { getRuntime } from "@/lib/office-sim";
-import { ZONE_FOCUS } from "@/lib/building-plan";
 import { useQgStore } from "@/lib/store";
 
 const keys = new Set<string>();
@@ -27,23 +26,43 @@ function AerialCamera() {
   const { camera } = useThree();
   const selected = useQgStore((state) => state.selectedAgentId);
   const focusZone = useQgStore((state) => state.focusZone);
-  const goal = useRef(new THREE.Vector3(0, 0, 0));
+  const goal = useRef(new THREE.Vector3(0, 0.4, -0.4));
+  const camGoal = useRef(new THREE.Vector3(6.4, 7.6, 7.2));
+  const lastFocus = useRef<string | null>("leo");
+  const settling = useRef(true);
 
   useEffect(() => {
-    camera.position.set(0, 24, 30);
-    camera.lookAt(0, 0, 0);
+    camera.position.set(6.4, 7.6, 7.2);
+    camera.lookAt(0, 0.4, -0.4);
   }, [camera]);
 
   useFrame((_, dt) => {
     const orbit = controls.current;
     if (!orbit) return;
+    const focusKey = selected ?? focusZone ?? "overview";
     if (selected) {
       const runtime = getRuntime(selected);
       if (runtime?.visible) goal.current.set(runtime.x, 0.8, runtime.z);
     } else if (focusZone && ZONE_FOCUS[focusZone]) {
-      goal.current.set(ZONE_FOCUS[focusZone].x, 0.6, ZONE_FOCUS[focusZone].z);
+      goal.current.set(ZONE_FOCUS[focusZone].x, 0.5, ZONE_FOCUS[focusZone].z);
+    } else {
+      goal.current.set(0, 0.4, 1.5);
     }
-    orbit.target.lerp(goal.current, 1 - Math.exp(-dt * 3));
+
+    if (focusKey !== lastFocus.current) {
+      lastFocus.current = focusKey;
+      settling.current = true;
+      const tight = focusZone === "leo" && !selected;
+      const dist = tight ? 8.2 : selected ? 9 : focusZone ? 12 : 28;
+      camGoal.current.set(goal.current.x + dist * 0.72, tight ? 7.4 : dist * 0.72, goal.current.z + dist * 0.78);
+    }
+
+    const blend = 1 - Math.exp(-dt * 3);
+    orbit.target.lerp(goal.current, blend);
+    if (settling.current) {
+      camera.position.lerp(camGoal.current, blend * 0.85);
+      if (camera.position.distanceTo(camGoal.current) < 0.08) settling.current = false;
+    }
     orbit.update();
   });
 
@@ -53,9 +72,9 @@ function AerialCamera() {
       enableDamping
       dampingFactor={0.08}
       maxPolarAngle={Math.PI / 2.15}
-      minDistance={8}
+      minDistance={5}
       maxDistance={70}
-      target={[0, 0, 0]}
+      target={[0, 0.4, -0.4]}
     />
   );
 }
@@ -64,7 +83,7 @@ function FirstPersonCamera() {
   const { camera, gl } = useThree();
   const yaw = useRef(Math.PI);
   const pitch = useRef(0);
-  const pos = useRef(new THREE.Vector3(0, 1.65, 8.4));
+  const pos = useRef(new THREE.Vector3(0, 1.65, 4.6));
 
   useEffect(() => {
     camera.position.copy(pos.current);

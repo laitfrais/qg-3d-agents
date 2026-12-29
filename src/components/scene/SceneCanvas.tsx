@@ -62,7 +62,7 @@ export default function SceneCanvas() {
       <Canvas
         shadows={!qualityLow}
         dpr={qualityLow ? 1 : dpr}
-        camera={{ position: [0, 24, 30], fov: 45, near: 0.1, far: 160 }}
+        camera={{ position: [6.4, 7.6, 7.2], fov: 42, near: 0.1, far: 160 }}
         gl={{ antialias: !qualityLow && dpr < 1.5, powerPreference: "high-performance" }}
         onCreated={({ gl }) => {
           gl.shadowMap.type = THREE.PCFShadowMap;

@@ -33,4 +33,13 @@ export const FURNITURE_URLS = [
   "/models/furniture/lamproundfloor.glb",
   "/models/furniture/loungechair.glb",
   "/models/furniture/kaykit-chair.glb",
+  "/models/furniture/loungesofa.glb",
+  "/models/furniture/loungesofalong.glb",
+  "/models/furniture/tablecoffee.glb",
+  "/models/furniture/rugrectangle.glb",
+  "/models/furniture/ruground.glb",
+  "/models/furniture/bookcaseclosed.glb",
+  "/models/furniture/lampsquarefloor.glb",
+  "/models/furniture/wallwindow.glb",
+  "/models/furniture/plantsmall2.glb",
 ];

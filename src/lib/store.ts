@@ -148,7 +148,7 @@ export const useQgStore = create<QgState>((set, get) => ({
   selectedScreenId: null,
   cameraMode: "aerial",
   qualityLow: false,
-  focusZone: null,
+  focusZone: "leo",
   paletteOpen: false,
   actionsOpen: false,
   demoOpen: false,
@@ -361,6 +361,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       const data = (await response.json().catch(() => ({}))) as { id?: string };
       if (data.id) message.id = data.id;
     }
+    get().setAgentStatus(agentId, "working", "Réponse transmise.");
     markAnswered(agentId);
     startHectorErrand(agentId);
     set({ leoMessages: [...get().leoMessages, message], deskPanel: "reply" });
