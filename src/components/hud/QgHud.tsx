@@ -15,6 +15,7 @@ import {
   Play,
   Search,
   Users,
+  Wallet,
 } from "lucide-react";
 import { ZONE_LABELS } from "@/lib/building-plan";
 import type { CameraMode } from "@/lib/store";
@@ -59,7 +60,7 @@ const PRESETS: Array<{ id: CameraMode; key: string; label: string }> = [
   { id: "command", key: "Tab", label: "Centre de commande" },
 ];
 
-export function QgHud() {
+export function QgHud({ financesUrl }: { financesUrl: string | null }) {
   const agents = useQgStore((state) => state.agents);
   const states = useQgStore((state) => state.states);
   const unread = useQgStore((state) => state.unread);
@@ -564,6 +565,12 @@ export function QgHud() {
               {statusLabel} · En cours {counts.working} · {agents.length - counts.absent}/{agents.length} agents
             </p>
             <div className="grid grid-cols-2 gap-2 landscape:grid-cols-3">
+              {financesUrl ? (
+                <a href={financesUrl} target="_blank" rel="noopener noreferrer" className="col-span-full flex min-h-12 items-center gap-2 rounded-xl border border-black/10 bg-[#fbf8f1] px-3" onClick={() => setMenuOpen(false)}>
+                  <Wallet className="h-4 w-4 shrink-0" aria-hidden />
+                  <span className="text-sm">Mes finances</span>
+                </a>
+              ) : null}
               <MenuItem icon={FolderCheck} label={`Dossiers · ${pendingFiles}`} onClick={() => { closeSheets(); openDesk("validations"); }} />
               <MenuItem icon={MessageCircle} label="Grok Bot" onClick={() => { closeSheets(); openDesk("grok"); }} />
               <MenuItem icon={Bot} label="Agents IA" onClick={() => openTeam("agents")} />
@@ -593,7 +600,7 @@ export function QgHud() {
             }}
           />
         ) : (
-          <div data-label-avoid className="pointer-events-auto absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/40 bg-[#f6f1e7]/92 p-1 text-[#2a2118] shadow-sm backdrop-blur-md">
+          <div data-label-avoid className="pointer-events-auto absolute bottom-3 left-1/2 flex w-max -translate-x-1/2 items-center gap-1 rounded-full border border-white/40 bg-[#f6f1e7]/92 p-1 text-[#2a2118] shadow-sm backdrop-blur-md">
             {PRESETS.map((preset) => (
               <button
                 key={preset.id}
@@ -603,6 +610,16 @@ export function QgHud() {
                 {touch ? preset.label : `${preset.key} ${preset.label}`}
               </button>
             ))}
+            {financesUrl ? (
+              <>
+                <span aria-hidden className="mx-1 h-5 w-px bg-black/15" />
+                {/* Base size: the preset buttons inherit it (globals.css overrides their text-xs). */}
+                <a href={financesUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 hover:bg-black/5 touch:min-h-11">
+                  <Wallet className="h-4 w-4" aria-hidden />
+                  Mes finances
+                </a>
+              </>
+            ) : null}
           </div>
         )}
 

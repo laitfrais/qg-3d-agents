@@ -7,7 +7,7 @@ import { Toaster } from "./ui/sonner";
 import { startRealtime } from "@/lib/realtime";
 import { useQgStore } from "@/lib/store";
 
-export function QgApp() {
+export function QgApp({ financesUrl }: { financesUrl: string | null }) {
   const hydrate = useQgStore((state) => state.hydrate);
 
   useEffect(() => {
@@ -21,7 +21,7 @@ export function QgApp() {
       <div className="h-full w-full mobile:relative mobile:isolate touch:touch-none touch:select-none touch:[-webkit-touch-callout:none]">
         <SceneLoader />
       </div>
-      <QgHud />
+      <QgHud financesUrl={financesUrl} />
       <Toaster />
     </main>
   );
