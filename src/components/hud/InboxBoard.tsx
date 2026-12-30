@@ -11,6 +11,8 @@ import {
   ExternalLink,
   Mail,
   MessageCircle,
+  MessageSquareText,
+  Phone,
   Pin,
   PinOff,
   RefreshCw,
@@ -21,13 +23,16 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { agentInitials } from "@/lib/display";
 import {
   filteredItems,
+  INBOX_FILTERS,
   inboxCards,
+  matchesInboxFilter,
   REPLY_STATUS_LABEL,
   sentItems,
   SNOOZE_OPTIONS,
   SOURCE_LABEL,
   waitLabel,
   type InboxCard,
+  type InboxFilter,
   type InboxItem,
   type InboxSource,
   type SnoozeOption,
@@ -77,7 +82,7 @@ function SourceIcon({ source, className }: { source: InboxSource; className: str
       </svg>
     );
   }
-  const Icon = source === "mail" ? Mail : source === "whatsapp" ? MessageCircle : Ellipsis;
+  const Icon = source === "mail" ? Mail : source === "whatsapp" ? MessageCircle : source === "sms" ? MessageSquareText : Ellipsis;
   return <Icon className={className} aria-hidden />;
 }
 
@@ -86,6 +91,7 @@ const BADGE_STYLE: Record<InboxSource, string> = {
   discord: "bg-[#5865f2] text-white",
   mail: "bg-[#c2410c] text-white",
   whatsapp: "bg-[#128c4a] text-white",
+  sms: "bg-[#0369a1] text-white",
   autre: "bg-[#57534e] text-white",
 };
 
@@ -102,39 +108,39 @@ function SourceBadge({ source }: { source: InboxSource }) {
   );
 }
 
-const FILTERS = [
-  { source: "slack", color: "", empty: "Aucun message Slack en attente" },
-  { source: "discord", color: "text-[#5865f2]", empty: "Aucun message Discord en attente" },
-  { source: "mail", color: "text-[#c2410c]", empty: "Aucun mail en attente" },
-] as const;
-type Filter = (typeof FILTERS)[number]["source"] | null;
+const FILTER_COLOR: Record<InboxFilter, string> = {
+  slack: "",
+  discord: "text-[#5865f2]",
+  mail: "text-[#c2410c]",
+  phone: "text-[#2a2118]",
+};
 
-function SourceFilters({ cards, filter, onChange }: { cards: InboxCard[]; filter: Filter; onChange: (filter: Filter) => void }) {
+function SourceFilters({ cards, filter, onChange }: { cards: InboxCard[]; filter: InboxFilter | null; onChange: (filter: InboxFilter | null) => void }) {
   const style = (active: boolean) =>
     `flex h-7 items-center justify-center gap-1.5 rounded-lg border mobile:h-11 ${
       active ? "border-[#2a2118] bg-[#2a2118] text-[#f6f1e7]" : "border-black/10 bg-white hover:bg-[#efe6d4]"
     }`;
   return (
     <div role="group" aria-label="Filtrer par source" className="flex gap-1 pb-1">
-      {FILTERS.map(({ source, color }) => {
-        const count = cards.filter((card) => card.source === source).length;
-        const active = filter === source;
+      {INBOX_FILTERS.map(({ id, label }) => {
+        const count = cards.filter((card) => matchesInboxFilter(card.source, id)).length;
+        const active = filter === id;
         return (
           <button
-            key={source}
+            key={id}
             type="button"
-            aria-label={`${SOURCE_LABEL[source]} : ${count} en attente`}
+            aria-label={`${label} : ${count} en attente`}
             aria-pressed={active}
-            title={SOURCE_LABEL[source]}
+            title={label}
             className={`flex-1 ${style(active)}`}
             onClick={(event) => {
               dropFocus(event);
-              onChange(active ? null : source);
+              onChange(active ? null : id);
             }}
           >
             {/* The white chip keeps the brand colours readable on the dark active button. */}
-            <span className={`flex h-5 w-5 items-center justify-center rounded-md bg-white ${color}`}>
-              <SourceIcon source={source} className="h-3.5 w-3.5" />
+            <span className={`flex h-5 w-5 items-center justify-center rounded-md bg-white ${FILTER_COLOR[id]}`}>
+              {id === "phone" ? <Phone className="h-3.5 w-3.5" aria-hidden /> : <SourceIcon source={id} className="h-3.5 w-3.5" />}
             </span>
             <span className="text-xs font-semibold tabular-nums mobile:text-sm">{count}</span>
           </button>
@@ -363,16 +369,16 @@ export function InboxBoard({ onClose }: { onClose?: () => void }) {
   const demo = useQgStore((state) => state.demoMode);
   const refreshInbox = useQgStore((state) => state.refreshInbox);
   const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState<Filter>(null);
+  const [filter, setFilter] = useState<InboxFilter | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const items = useQgStore((state) => state.inbox);
   const actOnInbox = useQgStore((state) => state.actOnInbox);
   if (!loaded) return null;
-  const bySource = (item: InboxItem) => !filter || item.source === filter;
+  const bySource = (item: InboxItem) => matchesInboxFilter(item.source, filter);
   const filtered = filteredItems(items).filter(bySource);
   const sent = sentItems(items).filter(bySource);
-  const shown = filter ? cards.filter((card) => card.source === filter) : cards;
-  const emptyText = FILTERS.find((entry) => entry.source === filter)?.empty ?? "Personne n'attend ta réponse";
+  const shown = cards.filter(bySource);
+  const emptyText = INBOX_FILTERS.find((entry) => entry.id === filter)?.empty ?? "Personne n'attend ta réponse";
 
   async function refresh() {
     setBusy(true);

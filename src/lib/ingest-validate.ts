@@ -54,7 +54,7 @@ const INBOX_ITEM_KEYS = new Set([
   "needs_reply",
   "triage_reason",
 ]);
-const INBOX_SOURCES = new Set(["slack", "discord", "mail", "whatsapp", "autre"]);
+const INBOX_SOURCES = new Set(["slack", "discord", "mail", "whatsapp", "sms", "autre"]);
 const EXTERNAL_KEY = /^[A-Za-z0-9._:\/#@=+-]{1,200}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/;
 const INBOX_MAX_ITEMS = 100;

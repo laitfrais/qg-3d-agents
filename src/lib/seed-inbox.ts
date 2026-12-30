@@ -57,7 +57,7 @@ export const SEED_INBOX: InboxItem[] = [
     replyRevision: 2,
     replyStatus: "validated",
   }),
-  demo(5, "whatsapp", "Lou Essai", "On cale un créneau cette semaine ?", 6 * 60, false, undefined, {
+  demo(5, "whatsapp", "Lou Essai", "On cale un créneau cette semaine ?", 6 * 60, false, "https://web.whatsapp.com/", {
     replyDraft: "Avec plaisir, jeudi à 14 h ça te va ?",
     replyRevision: 1,
     replyStatus: "failed",
@@ -80,4 +80,5 @@ export const SEED_INBOX: InboxItem[] = [
     needsReply: false,
     triageOverride: "dismissed",
   }),
+  demo(11, "sms", "Sam Factice", "Tu peux me rappeler en fin de journée ?", 90, false, "https://messages.google.com/web/"),
 ];

@@ -1,6 +1,6 @@
 /** « Ils attendent ta réponse » : règles pures, partagées par le client et les routes serveur. */
 
-export const INBOX_SOURCES = ["slack", "discord", "mail", "whatsapp", "autre"] as const;
+export const INBOX_SOURCES = ["slack", "discord", "mail", "whatsapp", "sms", "autre"] as const;
 export type InboxSource = (typeof INBOX_SOURCES)[number];
 
 export const SNOOZE_OPTIONS = ["2h", "evening", "tomorrow"] as const;
@@ -62,8 +62,23 @@ export const SOURCE_LABEL: Record<InboxSource, string> = {
   discord: "Discord",
   mail: "Mail",
   whatsapp: "WhatsApp",
+  sms: "SMS",
   autre: "Autre",
 };
+
+/** Filtres du tableau : « Téléphone » regroupe WhatsApp et SMS. */
+export const INBOX_FILTERS = [
+  { id: "slack", label: "Slack", sources: ["slack"], empty: "Aucun message Slack en attente" },
+  { id: "discord", label: "Discord", sources: ["discord"], empty: "Aucun message Discord en attente" },
+  { id: "mail", label: "Mail", sources: ["mail"], empty: "Aucun mail en attente" },
+  { id: "phone", label: "Téléphone", sources: ["whatsapp", "sms"], empty: "Aucun message sur ton téléphone en attente" },
+] as const satisfies readonly { id: string; label: string; sources: readonly InboxSource[]; empty: string }[];
+export type InboxFilter = (typeof INBOX_FILTERS)[number]["id"];
+
+/** Sans filtre (null), toutes les sources passent. */
+export function matchesInboxFilter(source: InboxSource, filter: InboxFilter | null): boolean {
+  return !filter || INBOX_FILTERS.some((entry) => entry.id === filter && (entry.sources as readonly InboxSource[]).includes(source));
+}
 
 export function mapInboxRow(row: Record<string, unknown>): InboxItem {
   const source = String(row.source ?? "autre") as InboxSource;

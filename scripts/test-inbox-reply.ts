@@ -258,6 +258,18 @@ async function main() {
   await ingest({ type: "inbox_resolve", external_keys: ["slack:ack"] });
   expect("resolve le ferme", row("slack:ack").status === "answered");
 
+  /* Téléphone : WhatsApp et SMS passent par la vraie fonction, avec ou sans lien */
+  for (const [source, permalink] of [["whatsapp", "https://web.whatsapp.com/"], ["sms", "https://messages.google.com/web/"]]) {
+    const key = `${source}:sam-factice:1798617600`;
+    const linked = await send({ source, external_key: key, permalink });
+    expect(`${source} enregistré`, linked.status === 200 && row(key).source === source && row(key).permalink === permalink);
+    const bare = `${source}:lou-essai:1798617600`;
+    expect(`${source} sans lien`, (await send({ source, external_key: bare })).status === 200 && row(bare).permalink === null);
+    await ingest({ type: "inbox_sync", source, pending_keys: [bare] });
+    expect(`sync ${source}`, row(key).status === "answered" && row(bare).status === "pending");
+  }
+  expect("sync sms laisse whatsapp", row("whatsapp:lou-essai:1798617600").status === "pending");
+
   /* Helpers et message au relais */
   const demo = SEED_INBOX;
   for (const status of ["none", "ready", "generating", "validated", "sent", "failed"]) {

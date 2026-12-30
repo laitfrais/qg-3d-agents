@@ -1,4 +1,5 @@
-import { inboxCards, snoozeUntil, waitLabel, type InboxItem } from "../src/lib/inbox";
+import { readFileSync } from "node:fs";
+import { INBOX_SOURCES, inboxCards, mapInboxRow, matchesInboxFilter, snoozeUntil, waitLabel, type InboxItem } from "../src/lib/inbox";
 import {
   canWriteInbox,
   validateGrokReplyPayload,
@@ -117,7 +118,7 @@ expect("accepte une liste d'attente Discord", upsert.ok === true);
 const refused = (name: string, items: unknown) =>
   expect(name, validateInboxPayload({ type: "inbox_upsert", items }).ok === false);
 refused("refuse un champ inconnu", [{ ...entry, content: "tout le message" }]);
-refused("refuse une source inconnue", [{ ...entry, source: "sms" }]);
+refused("refuse une source inconnue", [{ ...entry, source: "telegram" }]);
 refused("refuse un sujet trop long", [{ ...entry, subject: "x".repeat(81) }]);
 refused("refuse un sujet sensible", [{ ...entry, subject: "Mon IBAN est joint" }]);
 refused("refuse un numéro de carte dans un lien externe", [{ ...entry, permalink: "https://example.com/4111111111111111" }]);
@@ -143,6 +144,36 @@ for (const link of [
 expect("refuse un numéro de carte dans un lien mail", !mail("https://mail.google.com/mail/u/0/#search/4111111111111111").ok);
 expect("sync accepte la source mail", validateInboxPayload({ type: "inbox_sync", source: "mail", pending_keys: [] }).ok);
 expect("la démo contient des mails", SEED_INBOX.some((item) => item.source === "mail"));
+
+for (const [source, permalink] of [
+  ["whatsapp", "https://web.whatsapp.com/"],
+  ["sms", "https://messages.google.com/web/"],
+] as const) {
+  const phone = { ...entry, source, external_key: `${source}:sam-factice:1798617600`, avatar_url: null };
+  for (const link of [permalink, undefined]) {
+    const result = validateInboxPayload({ type: "inbox_upsert", items: [{ ...phone, permalink: link }] });
+    expect(`accepte ${source} ${link ? "avec lien web" : "sans lien"}`, result.ok);
+  }
+  expect(`sync accepte la source ${source}`, validateInboxPayload({ type: "inbox_sync", source, pending_keys: [] }).ok);
+  expect(`la démo contient ${source}`, SEED_INBOX.some((item) => item.source === source && item.permalink === permalink));
+  expect(`${source} conservé à la lecture`, mapInboxRow({ id: "1", source }).source === source);
+  expect(`Téléphone couvre ${source}`, matchesInboxFilter(source, "phone") && matchesInboxFilter(source, null));
+}
+for (const source of INBOX_SOURCES.filter((value) => value !== "whatsapp" && value !== "sms")) {
+  expect(`Téléphone exclut ${source}`, !matchesInboxFilter(source, "phone"));
+}
+
+// Toutes les listes de sources (contrainte DB, fonction, validation, script, UI) restent alignées.
+const expected = [...INBOX_SOURCES].sort().join();
+for (const [file, pattern] of [
+  ["supabase/migrations/20261230160000_qg3d_inbox_sms.sql", /check \(source in \(([^)]*)\)/],
+  ["supabase/functions/ingest/index.ts", /const INBOX_SOURCES = new Set\(\[([^\]]*)\]/],
+  ["src/lib/ingest-validate.ts", /const INBOX_SOURCES = new Set\(\[([^\]]*)\]/],
+  ["scripts/report.py", /^SOURCES = \(([^)]*)\)/m],
+] as const) {
+  const list = readFileSync(file, "utf8").match(pattern)?.[1].match(/[a-z]+/g) ?? [];
+  expect(`sources alignées dans ${file}`, list.sort().join() === expected);
+}
 
 const noon = Date.parse("2026-12-29T11:00:00Z");
 expect("2 h", snoozeUntil("2h", noon) === "2026-12-29T13:00:00.000Z");

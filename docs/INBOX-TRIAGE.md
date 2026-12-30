@@ -58,6 +58,17 @@ report.py --inbox-upsert-json elements.json
 `context_summary` (600 max) et `reply_draft` (4000 max) sont les seuls contenus stockés.
 Jamais de secret, de mot de passe, d'IBAN, de numéro de carte ni de note d'étudiant. Pas de copie de la discussion.
 
+### Téléphone (WhatsApp et SMS)
+
+Sources `whatsapp` et `sms`, regroupées dans le filtre « Téléphone » du QG.
+
+- Clés : `whatsapp:<slug>:<timestamp>` et `sms:<slug>:<timestamp>` (slug : nom en minuscules sans accents ni
+  espaces ; timestamp : heure Unix du message). Les éléments existants gardent leur clé actuelle.
+- Jamais de numéro de téléphone, ni dans la clé, ni dans `person_name`, `subject` ou le contexte.
+- `permalink` est facultatif. À défaut d'un lien précis : `https://web.whatsapp.com/` ou
+  `https://messages.google.com/web/`.
+- `inbox_sync` agit source par source : synchronise `whatsapp` et `sms` séparément.
+
 ## 4. Traiter les demandes de Léo
 
 Elles arrivent par le relais (environ 5 minutes) dans `leo_messages`, adressées à Hector, une ligne
