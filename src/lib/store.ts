@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import { stateMark, stateMessageId, type Announcement } from "./announce";
 import {
   applyInboxAction,
   applyReplyRequest,
@@ -146,6 +147,8 @@ type QgState = {
   setVoiceLive: (listening: boolean, transcript: string) => void;
   sendVoice: (transcript: string) => Promise<void>;
   markVoiceSpoken: (key: string, value: string) => void;
+  /** Latest announcements said in short, newest first: each can be heard in full. */
+  shortened: Announcement[];
   walkNearbyId: string | null;
   setWalkNearby: (id: string | null) => void;
 };
@@ -327,8 +330,9 @@ export const useQgStore = create<QgState>((set, get) => ({
     }
     const spokenKeys: Record<string, string> = {};
     for (const state of Object.values(get().states)) {
-      spokenKeys[`state:${state.agentId}`] = `${state.observedAt}|${state.question ?? ""}|${state.summary}`;
+      spokenKeys[stateMark(state)] = "seen";
     }
+    for (const item of get().validations) spokenKeys[`validation:${item.id}`] = item.status;
     set({ ready: true, unread, spokenKeys, voicePrimed: true });
   },
 
@@ -342,8 +346,9 @@ export const useQgStore = create<QgState>((set, get) => ({
     const spokenKeys = { ...get().spokenKeys };
     if (!get().voiceWorldPrimed) {
       for (const state of world.states) {
-        spokenKeys[`state:${state.agentId}`] = `${state.observedAt}|${state.question ?? ""}|${state.summary}`;
+        spokenKeys[stateMark(state)] = "seen";
       }
+      for (const item of world.validations) spokenKeys[`validation:${item.id}`] = item.status;
       for (const message of world.leoMessages) {
         if (message.kind === "grok_reply") spokenKeys[`grok:${message.id}`] = message.body;
       }
@@ -402,6 +407,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       events: [],
       validations: [],
       leoMessages: [],
+      shortened: [],
       inbox: [],
       liveData: {},
       metricHistory: {},
@@ -648,6 +654,7 @@ export const useQgStore = create<QgState>((set, get) => ({
     }),
 
   markVoiceSpoken: (key, value) => set({ spokenKeys: { ...get().spokenKeys, [key]: value } }),
+  shortened: [],
   setWalkNearby: (id) => {
     if (get().walkNearbyId !== id) set({ walkNearbyId: id });
   },
@@ -727,7 +734,8 @@ export const useQgStore = create<QgState>((set, get) => ({
     });
 
     if (get().demoMode) {
-      window.setTimeout(() => {
+      window.setTimeout(async () => {
+        const { markAnnounced, speakFrench } = await import("./speech");
         const deliveredAt = new Date().toISOString();
         const replyText =
           routed.target.kind === "grok"
@@ -758,6 +766,11 @@ export const useQgStore = create<QgState>((set, get) => ({
           });
         } else {
           get().setAgentStatus(routed.target.id, "done", replyText);
+          // A direct reply is said in full, not announced as a status.
+          const answered = get().states[routed.target.id];
+          get().markVoiceSpoken(stateMark(answered), "seen");
+          markAnnounced(routed.target.id, [stateMessageId(answered)]);
+          speakFrench(replyText, routed.target.id);
           useQgStore.setState({
             leoMessages: useQgStore.getState().leoMessages.map((item) =>
               item.id === message.id ? { ...item, deliveredAt } : item,

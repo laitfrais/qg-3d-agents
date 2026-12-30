@@ -1,7 +1,9 @@
+import { briefStatus, isShortened, planAnnouncements, questionAnnouncement, stateAnnouncement, stateMessageId, validationAnnouncement, type Asked } from "../src/lib/announce";
 import { GROK_BOT_ID } from "../src/lib/ids";
 import { SEED_WORLD } from "../src/lib/seed-world";
-import { speakFrench, stopSpeech } from "../src/lib/speech";
+import { announce, markAnnounced, speakFrench, stopSpeech } from "../src/lib/speech";
 import { withSpokenIntro } from "../src/lib/speech-intro";
+import { useQgStore } from "../src/lib/store";
 
 const failures: string[] = [];
 let checks = 0;
@@ -40,6 +42,7 @@ Object.assign(globalThis, {
   Audio: FakeAudio,
   window: {
     setTimeout,
+    clearTimeout,
     speechSynthesis: {
       getVoices: () => [{ name: "Test", lang: "fr-FR" }],
       addEventListener: () => undefined,
@@ -141,6 +144,211 @@ async function main() {
   equal("nom sans rôle conservé", withSpokenIntro("Olivia a fini.", olivia, true), "Olivia, Data. Olivia a fini.");
   equal("Grok Bot sujet de phrase", withSpokenIntro("Grok Bot a fini.", { name: "Grok Bot", shortRole: "", roleLabel: "" }), "Grok Bot. Grok Bot a fini.");
   equal("sans rôle court", withSpokenIntro("Voici.", { name: "Nova", shortRole: "", roleLabel: "Veille : liens" }), "Nova, Veille. Voici.");
+
+  // Questions : seul le sujet est dit. Données inventées.
+  for (const [text, expected] of [
+    ["Brouillon du questionnaire des bénévoles prêt à relire.", "Question sur le questionnaire des bénévoles."],
+    ["Idée pour la fête de juin prête. J'attends ton choix.", "Question sur l'idée pour la fête de juin."],
+    ["Atelier Zorglub : devis reçus (deux offres). Détail dans le fil.", "Question sur l'atelier Zorglub."],
+    ["Compta Zorglub : factures classées.", "Question sur la compta Zorglub."],
+    ["Attend ta validation sur un modèle de contrat.", "Question sur le modèle de contrat."],
+    ["Tu veux que j'envoie la relance au traiteur ?", "Question sur la relance au traiteur."],
+    ["Peux-tu valider le budget du tournoi ?", "Question sur le budget du tournoi."],
+    ["Prépare le point du mois et vérifie les courses.", "Question sur le point du mois."],
+    ["Range le planning du local et prévient le traiteur.", "Question sur le planning du local."],
+    ["Affiche du tournoi (v3)", "Question sur l'affiche du tournoi."],
+    ["Inscriptions au tournoi", "Question sur les inscriptions au tournoi."],
+    ["Signer le bail du local", "Question sur le bail du local."],
+    ["Demande de stage à valider", "Question sur la demande de stage."],
+    ["Projet de note sur le loyer", "Question sur le loyer."],
+    ["Courrier et attestation 2030", "Question sur le courrier et l'attestation 2030."],
+    ["Zorglub", "Question : Zorglub."],
+    ["Quelle date tu préfères ?", "Question pour toi."],
+    ["J'attends ta réponse.", "Question pour toi."],
+    ["", "Question pour toi."],
+  ]) {
+    equal(`sujet de « ${text} »`, questionAnnouncement(text), expected);
+  }
+  equal("sujet pris dans le résumé", questionAnnouncement("On y va ?", "Réservation de la salle"), "Question sur la réservation de la salle.");
+  equal("statut bref", briefStatus("Affiches livrées (deux formats). Prête pour la suite."), "Affiches livrées.");
+  equal("statut déjà court", briefStatus("Disponible"), "Disponible.");
+
+  const waiting = {
+    ...SEED_WORLD.states.find((state) => state.agentId === olivia.id)!,
+    status: "needs_input" as const,
+    needsInput: true,
+    question: "Brouillon du questionnaire prêt à relire.",
+    summary: "Brouillon du questionnaire prêt à relire.",
+  };
+  const asked = stateAnnouncement(waiting);
+  equal("annonce d'une question", [asked.spoken, asked.full, isShortened(asked)], ["Question sur le questionnaire.", waiting.question, true]);
+  await say(asked.spoken, olivia.id);
+  equal("question avec intro", uttered, ["Olivia, Data.", "Question sur le questionnaire."]);
+  await say(asked.full, olivia.id);
+  equal("réécoute complète", uttered, ["Olivia, Data.", "Brouillon du questionnaire prêt à relire."]);
+
+  const file = {
+    id: "v1", agentId: olivia.id, title: "Sondage des bénévoles", summary: "Dix questions à relire.", link: null,
+    kind: "document" as const, status: "pending" as const, leoComment: "", createdAt: "", decidedAt: null,
+  };
+  equal("dossier : texte complet", validationAnnouncement(file).full, "Sondage des bénévoles. Dix questions à relire.");
+
+  const spokenKeys: Record<string, string> = {};
+  const recent: Asked = new Map();
+  const plan = (states: (typeof waiting)[], files: (typeof file)[], now: number) => {
+    const result = planAnnouncements(Object.fromEntries(states.map((state) => [state.agentId, state])), files, spokenKeys, recent, now);
+    Object.assign(spokenKeys, Object.fromEntries(result.marks));
+    return [result.say.map((item) => item.spoken), result.shortened.map((item) => item.key)];
+  };
+  equal("question et dossier ensemble : une annonce, deux textes", plan([waiting], [file], 0), [["Question sur le questionnaire."], [`state:${olivia.id}`, "validation:v1"]]);
+  equal("rien de neuf", plan([waiting], [file], 1_000), [[], []]);
+  equal("dossier juste après la question : muet", plan([waiting], [file, { ...file, id: "v2" }], 2_000)[0], []);
+  equal(
+    "dossiers plus tard : un par sujet",
+    plan([waiting], [{ ...file, id: "v3" }, { ...file, id: "v4" }, { ...file, id: "v5", title: "Bail du local" }], 100_000)[0],
+    ["Question sur le sondage des bénévoles.", "Question sur le bail du local."],
+  );
+  equal("question juste après son dossier : muette", plan([{ ...waiting, observedAt: "plus tard" }], [], 101_000)[0], []);
+  equal("dossier déjà décidé : muet", plan([], [{ ...file, id: "v6", status: "approved" as never }], 500_000)[0], []);
+
+  // File d'attente : les annonces se suivent, sans répétition ; une réponse directe coupe.
+  server = "off";
+  const listen = async (run: () => void) => {
+    stopSpeech();
+    uttered.length = 0;
+    run();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    return uttered;
+  };
+  equal(
+    "deux annonces à la suite",
+    await listen(() => {
+      announce("Question sur le bail.", olivia.id, ["a1"]);
+      announce("Question sur le bail.", olivia.id, ["a1"]);
+      announce("Question sur le loyer.", "grok-bot", ["a2"]);
+    }),
+    ["Olivia, Data.", "Question sur le bail.", "Grok Bot.", "Question sur le loyer."],
+  );
+  equal(
+    "annonce retirée seule",
+    await listen(() => {
+      const cancel = announce("Question sur le bail.", olivia.id, ["b1"]);
+      announce("Question sur le loyer.", olivia.id, ["b2"]);
+      cancel();
+    }),
+    ["Olivia, Data.", "Question sur le loyer."],
+  );
+  equal(
+    "réponse directe entière, annonce après",
+    await listen(() => {
+      announce("Question sur le bail.", olivia.id, ["c1"]);
+      speakFrench("Voici tout. Et la suite.", "grok-bot");
+      announce("Question sur le loyer.", olivia.id, ["c2"]);
+    }),
+    ["Grok Bot.", "Voici tout.", "Et la suite.", "Olivia, Data.", "Question sur le loyer."],
+  );
+
+  // Régression : un même statut, vu par le temps réel puis par les rechargements,
+  // n'est annoncé qu'une fois. Données inventées.
+  const caroline = SEED_WORLD.agents.find((agent) => agent.name === "Caroline")!;
+  const report = (observedAt: string, summary = "Mise à jour du dossier Zorglub.", agentId = caroline.id) => ({
+    ...SEED_WORLD.states.find((state) => state.agentId === agentId)!,
+    status: "working" as const,
+    needsInput: false,
+    question: null,
+    summary,
+    observedAt,
+  });
+  const world = (state: ReturnType<typeof report>) =>
+    useQgStore.getState().applyWorld({
+      demo: true,
+      staleHours: 4,
+      agents: SEED_WORLD.agents,
+      states: Object.values({ ...useQgStore.getState().states, [state.agentId]: state }),
+      messages: [],
+      events: [],
+      validations: [],
+      leoMessages: [],
+      inbox: [],
+      liveData: {},
+    });
+  // What VoiceReplies does each time the store changes.
+  const replyMemory: Asked = new Map();
+  const replies = () => {
+    const store = useQgStore.getState();
+    const next = planAnnouncements(store.states, store.validations, store.spokenKeys, replyMemory, Date.now());
+    for (const [key, value] of next.marks) store.markVoiceSpoken(key, value);
+    for (const item of next.muted) markAnnounced(item.agentId, item.ids);
+    for (const item of next.say) announce(item.spoken, item.agentId, item.ids);
+  };
+  const settle = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
+  const hear = async (run: () => void | Promise<void>, ms?: number) => {
+    uttered.length = 0;
+    await run();
+    await settle(ms);
+    return [...uttered];
+  };
+  const once = ["Caroline, Juridique.", "Mise à jour du dossier Zorglub."];
+
+  stopSpeech();
+  const before = report("2030-01-15T08:00:00.000Z", "Ancien point Zorglub.");
+  world(before);
+  replies();
+  const live = report("2030-01-15 09:00:00.123456+00");
+  const reloaded = report("2030-01-15T09:00:00.123456+00:00");
+  equal("temps réel : annoncé une fois", await hear(() => {
+    useQgStore.getState().applyRemoteState(live);
+    replies();
+  }), once);
+  equal("rechargement, autre écriture de la date : muet", await hear(() => {
+    world(reloaded);
+    replies();
+  }), []);
+  equal("rechargement périmé puis à jour : muet", await hear(() => {
+    for (const state of [before, reloaded, live, report("2030-01-15T09:00:00.123Z")]) {
+      world(state);
+      replies();
+    }
+  }), []);
+  // What the desk panel does, by id or external id, after the announcement ended.
+  equal("panneau ouvert, fermé, rouvert : muet", await hear(() => {
+    const ids = [stateMessageId(reloaded)];
+    announce("Mise à jour du dossier Zorglub.", caroline.id, ids)();
+    announce("Mise à jour du dossier Zorglub.", caroline.externalId.toUpperCase(), ids);
+  }), []);
+  equal("réécoute manuelle à chaque clic", await hear(async () => {
+    speakFrench(reloaded.summary, caroline.id);
+    await settle();
+    speakFrench(reloaded.summary, caroline.id);
+  }), [...once, ...once]);
+  equal("même texte, plus tard : annoncé", await hear(() => {
+    world(report("2030-01-15T10:00:00.000Z"));
+    replies();
+  }), once);
+  equal("même texte, autre agent : annoncé", await hear(() => {
+    world(report("2030-01-15T10:00:00.000Z", "Mise à jour du dossier Zorglub.", olivia.id));
+    replies();
+  }), ["Olivia, Data.", "Mise à jour du dossier Zorglub."]);
+  equal("effet rejoué avant le son : entendu une fois", await hear(() => {
+    announce("Point Zorglub.", caroline.id, ["d1"])();
+    announce("Point Zorglub.", caroline.id, ["d1"]);
+  }), ["Caroline, Juridique.", "Point Zorglub."]);
+  equal("retiré de la file sans avoir été dit : redit", await hear(() => {
+    announce("Premier point.", olivia.id, ["e1"]);
+    announce("Point Zorglub.", caroline.id, ["e2"])();
+    announce("Point Zorglub.", caroline.id, ["e2"]);
+  }), ["Olivia, Data.", "Premier point.", "Caroline, Juridique.", "Point Zorglub."]);
+
+  // Démo : la réponse d'un agent à Léo est dite en entier, une fois.
+  const request = "vérifie le dossier Zorglub. Puis la suite. Et la fin";
+  const answer = await hear(async () => {
+    await useQgStore.getState().sendVoice(`Caroline, ${request}`);
+    await settle(1_000);
+    replies();
+  });
+  const full = useQgStore.getState().voiceLine;
+  equal("réponse démo entière, une fois", answer.join(" "), withSpokenIntro(full, caroline, true).replace(/\s+/g, " "));
+  equal("réponse démo : bien la suite du message", full.includes("Et la fin"), true);
 
   await say("   ", olivia.id);
   equal("texte vide muet", [uttered, requested], [[], []]);
