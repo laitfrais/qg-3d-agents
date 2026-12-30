@@ -45,7 +45,7 @@ const AGENT_SEEDS: AgentSeed[] = [
   {
     externalId: "dba180a7-e6d8-4653-b740-e148a96ecdfe",
     name: "Sylvie",
-    roleLabel: "Comptabilité Vilaoui et Recube",
+    roleLabel: "Comptabilité Vilaoui",
     shortRole: "Compta",
     zoneId: "vilaoui",
     deskSlot: "vilaoui-04",
@@ -135,12 +135,42 @@ const AGENT_SEEDS: AgentSeed[] = [
   {
     externalId: "61c2659b-3761-40bf-b391-7b3a508a0464",
     name: "Margot",
-    roleLabel: "Vie perso : budget, dépenses, billets de train, colocation, amis",
-    shortRole: "Vie perso",
+    roleLabel: "Gestionnaire finances perso : budget, dépenses, trésorerie, épargne, abonnements, coloc (finances)",
+    shortRole: "VP Finance",
     zoneId: "perso",
     deskSlot: "perso-01",
     status: "working",
     summary: "Fait le point sur le budget du mois.",
+  },
+  {
+    externalId: "9a2506c2-c598-4023-b3c4-b7ef1c1c7b4d",
+    name: "Camille",
+    roleLabel: "Gestionnaire vie sociale : amis et famille, créneaux, anniversaires, sorties, billets de train",
+    shortRole: "VP Social",
+    zoneId: "perso",
+    deskSlot: "perso-02",
+    status: "working",
+    summary: "Cherche un créneau pour le prochain dîner entre amis.",
+  },
+  {
+    externalId: "a7e40237-ff7e-4879-b78b-e1350e4fd5c2",
+    name: "Antoine",
+    roleLabel: "Gestionnaire administratif perso : appartement, assurances, démarches, échéances, coloc",
+    shortRole: "VP Admin",
+    zoneId: "perso",
+    deskSlot: "perso-03",
+    status: "working",
+    summary: "Vérifie les échéances d'assurance de l'appartement.",
+  },
+  {
+    externalId: "80138ca8-e7ef-4af0-ac84-3d5316369961",
+    name: "Hugo",
+    roleLabel: "Coach bien-être : sport, alimentation, sommeil, skincare",
+    shortRole: "VP Bien-être",
+    zoneId: "perso",
+    deskSlot: "perso-04",
+    status: "working",
+    summary: "Prépare le programme sport de la semaine.",
   },
 ];
 
@@ -157,6 +187,9 @@ const AVATAR_FILE: Record<string, string> = {
   Mathilde: "mathilde",
   Thomas: "thomas",
   Margot: "margot",
+  Camille: "camille",
+  Antoine: "antoine",
+  Hugo: "hugo",
 };
 
 export function avatarUrlFor(name: string): string | null {

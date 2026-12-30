@@ -26,6 +26,9 @@ AGENTS = {
     "8b636d3c-aa2f-45f0-8b7f-85970a260710": "Thomas",
     "70db99e2-8381-45a5-8a2c-166aba0f54ec": "Grok Bot",
     "61c2659b-3761-40bf-b391-7b3a508a0464": "Margot",
+    "9a2506c2-c598-4023-b3c4-b7ef1c1c7b4d": "Camille",
+    "a7e40237-ff7e-4879-b78b-e1350e4fd5c2": "Antoine",
+    "80138ca8-e7ef-4af0-ac84-3d5316369961": "Hugo",
 }
 
 
@@ -92,7 +95,7 @@ def rotate(agent_id: str, world: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Génère ou fait tourner les tokens d'agents.")
-    parser.add_argument("--agent", help="external_id d'un seul agent. Sinon, les 11 agents et Grok Bot.")
+    parser.add_argument("--agent", help="external_id d'un seul agent. Sinon, tous les agents et Grok Bot.")
     parser.add_argument("--rotate", action="store_true", help="Révoque le token actif puis en crée un nouveau.")
     args = parser.parse_args()
 

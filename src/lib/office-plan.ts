@@ -83,7 +83,11 @@ export const DESKS: DeskSlot[] = [
   desk("palajava-01", "palajava", -9, -10.2, Math.PI),
   desk("recube-ops-01", "recube", -1.8, -10.2, Math.PI),
   desk("recube-ops-02", "recube", 1.8, -10.2, Math.PI),
-  desk("perso-01", "perso", -10.24, -1.7, Math.PI / 2),
+  // Vie de Léo: two desks along the west wall, two along the east wall around the door.
+  desk("perso-01", "perso", -10.24, -2.2, Math.PI / 2),
+  desk("perso-02", "perso", -10.24, -0.4, Math.PI / 2),
+  desk("perso-03", "perso", -5.76, -2.0, -Math.PI / 2),
+  desk("perso-04", "perso", -5.76, 1.75, -Math.PI / 2),
 ];
 
 const LEO_Z = -2.68;

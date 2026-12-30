@@ -132,6 +132,36 @@ export const AVATAR_LOOKS: Record<string, AvatarLook> = {
     shirt: "#d96c4f",
     pants: "#34405c",
   }),
+  "9a2506c2-c598-4023-b3c4-b7ef1c1c7b4d": look({
+    skin: "#d9a074",
+    hair: "#221813",
+    hairStyle: "wavy",
+    // On the women-Casual rig `inner` paints the top and `shirt` the trousers.
+    inner: "#d49a2a",
+    shirt: "#33404f",
+    pants: "#33404f",
+    accent: "#e6c36a",
+  }),
+  "a7e40237-ff7e-4879-b78b-e1350e4fd5c2": look({
+    skin: "#e3ae88",
+    hair: "#7b4526",
+    hairStyle: "short",
+    shirt: "#1f2c52",
+    jacket: "#1f2c52",
+    inner: "#e9eee4",
+    tie: "#1f2c52",
+    pants: "#4a4a48",
+  }),
+  "80138ca8-e7ef-4af0-ac84-3d5316369961": look({
+    skin: "#dda277",
+    hair: "#a8743f",
+    hairStyle: "short",
+    beard: "stubble",
+    shirt: "#1f6673",
+    jacket: "#1f6673",
+    inner: "#17505b",
+    pants: "#27313a",
+  }),
 };
 
 export function lookFor(externalId: string): AvatarLook {
@@ -148,6 +178,7 @@ export const FEMALE_AGENTS = new Set([
   "5a8272ec-a110-40c8-af76-9085e0e711ec",
   "8e3ea70e-e41f-4f03-8367-e9f5b3c6dc93",
   "61c2659b-3761-40bf-b391-7b3a508a0464",
+  "9a2506c2-c598-4023-b3c4-b7ef1c1c7b4d",
 ]);
 
 export const LEO_LOOK: AvatarLook = look({

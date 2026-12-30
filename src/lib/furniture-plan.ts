@@ -225,19 +225,17 @@ export const DECOR: Furnishing[] = [
   plant("pause-plant", "pause", "pottedplant", 1.1, { x: -12.35, z: 5.25 }),
   plant("pause-plant-2", "pause", "pottedplant", 1.1, { x: -5.6, z: 10.3 }),
 
-  // Vie de Léo: Margot's desk on the west wall, a living room around it.
+  // Vie de Léo: the four VP desks against the side walls, a living room around them.
   seat("perso-sofa", "perso", "loungesofa", 1.9, { x: -8, z: -4.83, tint: "#c8553d" }),
   coffeeTable("perso-table", "perso", { x: -8, z: -3.9 }),
   seat("perso-armchair", "perso", "loungechair", 0.85, { x: -6.6, z: -3.9, rotY: W, tint: "#c8553d" }),
   shelf("perso-shelf", "perso", "bookcaseclosed", { x: -10.39, z: -3.7, rotY: E }),
   custom("perso-kitchen", "perso", "storage", "kitchen", [0.7, 0.92, 1.8], { x: -10.3, z: 1.4, rotY: E }),
-  custom("perso-dining", "perso", "decor", "table", [0.9, 0.74, 0.9], { x: -6.4, z: 1.9 }),
-  chair("perso-dining-chair", "perso", { x: -6.4, z: 1.08, tint: "#e07a5f" }),
   plant("perso-plant", "perso", "pottedplant", 1.2, { x: -5.6, z: -4.95 }),
-  plant("perso-plant-2", "perso", "plantsmall2", 0.6, { x: -5.6, z: 2.4 }),
+  plant("perso-plant-2", "perso", "plantsmall2", 0.6, { x: -9.3, z: 2.4 }),
   item("perso-lamp", "perso", "decor", "lamproundfloor", { height: 1.45 }, { x: -10.35, z: -4.9 }),
   rug("perso-rug", "perso", 2.8, { x: -8, z: -3.9, tint: "#d9734e" }),
-  rug("perso-rug-2", "perso", 2.0, { x: -8.4, z: 0.4, tint: "#e8b98a" }),
+  rug("perso-rug-2", "perso", 2.0, { x: -8, z: 0.2, tint: "#e8b98a" }),
 
   // Central corridor: letter cabinets on the two end walls, plants against Léo's office.
   custom("mailbox-reception", "corridor", "storage", "mailbox", [0.35, 1.3, 0.9], { x: -12.47, z: 3.8, rotY: E }),

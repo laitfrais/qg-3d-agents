@@ -1,13 +1,13 @@
 "use client";
 
-/* « Vie de Léo » : the home-like room where Margot handles personal life. */
+/* « Vie de Léo » : the home-like room where the VP team handles personal life. */
 
 import { Text } from "@react-three/drei";
 import { WallMounted } from "./wall-view";
 
 function Calendar() {
   return (
-    <WallMounted position={[-10.62, 1.5, 0.2]} rotationY={Math.PI / 2} halfWidth={0.55} top={0.5}>
+    <WallMounted position={[-10.62, 1.85, 1.4]} rotationY={Math.PI / 2} halfWidth={0.55} top={0.5}>
       <mesh>
         <planeGeometry args={[1.1, 1.0]} />
         <meshStandardMaterial color="#fffaf0" />
