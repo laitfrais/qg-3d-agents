@@ -15,7 +15,8 @@
     "test:inbox-reply": "npx --yes tsx scripts/test-inbox-reply.ts",
     "test:team": "npx --yes tsx scripts/test-team.ts",
     "test:finances": "npx --yes tsx scripts/test-finances.ts",
-    "test": "npm run test:nav && npm run test:ingest && npm run test:layout && npm run test:chat && npm run test:chat-import && npm run test:inbox-reply && npm run test:team && npm run test:finances"
+    "test:speech": "npx --yes tsx scripts/test-speech.ts",
+    "test": "npm run test:nav && npm run test:ingest && npm run test:layout && npm run test:chat && npm run test:chat-import && npm run test:inbox-reply && npm run test:team && npm run test:finances && npm run test:speech"
   },
   "dependencies": {
     "@radix-ui/react-avatar": "^1.3.7",

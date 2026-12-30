@@ -10,6 +10,8 @@ import {
 
 const cache = new Map<string, ArrayBuffer>();
 const CACHE_LIMIT = 40;
+/** 1200 characters of message, plus the spoken introduction added by the client. */
+const TEXT_LIMIT = 1400;
 
 function cacheKey(provider: string, voice: string, text: string): string {
   return `${provider}:${voice}:${text}`;
@@ -75,7 +77,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   const agentId = typeof body?.agentId === "string" ? body.agentId.trim() : "grok-bot";
-  if (!text || text.length > 1200) {
+  if (!text || text.length > TEXT_LIMIT) {
     return Response.json({ error: "payload_invalide" }, { status: 400 });
   }
 

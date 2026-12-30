@@ -1,4 +1,6 @@
 import { FEMALE_AGENTS } from "./avatar-looks";
+import { GROK_BOT_ID } from "./ids";
+import { withSpokenIntro } from "./speech-intro";
 import { useQgStore } from "./store";
 import { speakerGender, voiceSlot } from "./tts-voices";
 
@@ -57,10 +59,17 @@ function pickBrowserVoice(voices: SpeechSynthesisVoice[], agentKey: string): Spe
   return pool[voiceSlot(agentKey) % pool.length] ?? ranked[0] ?? null;
 }
 
-function resolveSpeaker(agentId: string): string {
-  if (agentId === "grok-bot") return "grok-bot";
+const GROK_BOT = { name: "Grok Bot", shortRole: "", roleLabel: "" };
+
+/** Voice key, and the text to say: introduced when the speaker is known. */
+function prepareSpeech(text: string, agentId: string): { agentKey: string; spoken: string } {
+  if (agentId === "grok-bot" || agentId === GROK_BOT_ID) {
+    return { agentKey: "grok-bot", spoken: withSpokenIntro(text, GROK_BOT) };
+  }
   const agent = useQgStore.getState().agents.find((item) => item.id === agentId || item.externalId === agentId);
-  return agent?.externalId ?? agentId;
+  if (!agent) return { agentKey: agentId, spoken: text };
+  const female = speakerGender(agent.externalId) === "female" || FEMALE_AGENTS.has(agent.externalId);
+  return { agentKey: agent.externalId, spoken: withSpokenIntro(text, agent, female) };
 }
 
 export function splitSpeech(text: string): string[] {
@@ -109,14 +118,15 @@ async function speakNeural(text: string, agentKey: string, generation: number): 
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
     currentAudio = audio;
-    await new Promise<void>((resolve) => {
-      audio.onended = () => resolve();
-      audio.onerror = () => resolve();
-      void audio.play().catch(() => resolve());
+    const failed = await new Promise<boolean>((resolve) => {
+      audio.onended = () => resolve(false);
+      audio.onerror = () => resolve(true);
+      void audio.play().catch(() => resolve(true));
     });
     URL.revokeObjectURL(url);
     if (currentAudio === audio) currentAudio = null;
-    return true;
+    // Nothing was heard: let the browser voice say it. Once started, never repeat it.
+    return !failed || audio.currentTime > 0;
   } catch {
     return false;
   }
@@ -126,8 +136,8 @@ export function speakFrench(text: string, agentId: string) {
   if (typeof window === "undefined" || !text.trim()) return;
   stopSpeech();
   const generation = speakGeneration;
-  const agentKey = resolveSpeaker(agentId);
-  const sentences = splitSpeech(text);
+  const { agentKey, spoken } = prepareSpeech(text, agentId);
+  const sentences = splitSpeech(spoken);
   if (sentences.length === 0) return;
   void speakNeural(sentences.join(" "), agentKey, generation).then((played) => {
     if (!played && generation === speakGeneration) speakBrowser(sentences, agentKey, generation);
