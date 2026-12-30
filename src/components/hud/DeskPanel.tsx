@@ -24,17 +24,17 @@ export function DeskPanel() {
   return (
     <Sheet open={panel !== null} onOpenChange={(open) => !open && openDesk(null)}>
       <SheetContent>
-        <div className="border-b border-white/10 px-4 py-3 pr-10">
+        <div className="border-b border-white/10 px-4 py-3 pr-10 mobile:flex mobile:min-h-14 mobile:items-center mobile:pr-16 tight:mobile:py-1">
           <SheetTitle>
             {tab === "reply" ? "File du bureau" : tab === "validations" ? "Dossiers à valider" : "Grok Bot"}
           </SheetTitle>
         </div>
         <Tabs value={tab} onValueChange={(value) => openDesk(value as "reply" | "validations" | "grok")} className="min-h-0 flex-1">
-          <div className="px-4 pt-3">
-            <TabsList>
-              <TabsTrigger value="reply">File</TabsTrigger>
-              <TabsTrigger value="validations">Dossiers</TabsTrigger>
-              <TabsTrigger value="grok">Grok Bot</TabsTrigger>
+          <div className="px-4 pt-3 mobile:pt-2 kb:mobile:hidden">
+            <TabsList className="mobile:flex">
+              <TabsTrigger value="reply" className="mobile:flex-1">File</TabsTrigger>
+              <TabsTrigger value="validations" className="mobile:flex-1">Dossiers</TabsTrigger>
+              <TabsTrigger value="grok" className="mobile:flex-1">Grok Bot</TabsTrigger>
             </TabsList>
           </div>
           <TabsContent value="reply" className="min-h-0 flex-1">
@@ -91,8 +91,8 @@ function ReplyBox() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-3 px-4 py-3 text-sm">
-      <div className="flex items-start gap-3">
+    <div className="flex h-full flex-col gap-3 px-4 py-3 text-sm mobile:overflow-y-auto mobile:overscroll-contain mobile:pb-[calc(var(--qg-safe-b)+12px)] tight:mobile:gap-2">
+      <div className="flex items-start gap-3 kb:mobile:hidden">
         <AgentAvatar agent={speaker} size={48} />
         <div>
           <div className="font-medium">{agentDisplayName(speaker)} pose sa question</div>
@@ -101,8 +101,8 @@ function ReplyBox() {
           </p>
         </div>
       </div>
-      <p className="rounded-xl bg-white/6 px-3 py-2 text-[#fff4d6]">{question}</p>
-      <Button size="sm" variant="outline" className="self-start" onClick={() => speakFrench(question, speaker.id)}>
+      <p className="rounded-xl bg-white/6 px-3 py-2 text-[#fff4d6] mobile:shrink-0 kb:mobile:max-h-20 kb:mobile:overflow-y-auto">{question}</p>
+      <Button size="sm" variant="outline" className="self-start mobile:shrink-0 mobile:self-stretch kb:mobile:hidden" onClick={() => speakFrench(question, speaker.id)}>
         <RotateCcw className="h-3.5 w-3.5" />
         Réécouter
       </Button>
@@ -111,13 +111,13 @@ function ReplyBox() {
         maxLength={4000}
         onChange={(event) => setDraft(event.target.value)}
         placeholder="Répondre, ou dicter…"
-        className="h-24"
+        className="h-24 mobile:shrink-0 tight:mobile:h-16"
       />
       {speechRecognitionAvailable() ? (
         <Button
           size="sm"
           variant="outline"
-          className="self-start"
+          className="self-start mobile:shrink-0 mobile:self-stretch kb:mobile:hidden"
           onClick={() => {
             setListening(true);
             startDictation(
@@ -130,7 +130,7 @@ function ReplyBox() {
           {listening ? "Dictée en cours…" : "Dictée vocale"}
         </Button>
       ) : null}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 mobile:mt-auto mobile:grid mobile:shrink-0 mobile:grid-cols-3">
         <Button size="sm" variant="success" onClick={() => void reply("approve", draft || "Validé.")}>
           Valider
         </Button>
@@ -168,15 +168,15 @@ function ValidationList() {
   }
 
   return (
-    <ScrollArea className="h-[calc(78vh-9rem)]">
-      <div className="space-y-2 px-4 py-3 text-sm">
+    <ScrollArea className="h-[calc(78vh-9rem)] mobile:h-full mobile:[&>div>div]:!block">
+      <div className="space-y-2 px-4 py-3 text-sm mobile:pb-[calc(var(--qg-safe-b)+12px)]">
         {pending.length === 0 ? <p className="text-[#93a4bd]">Aucun dossier en attente.</p> : null}
         {pending.map((item) => {
           const agent = agents.find((entry) => entry.id === item.agentId);
           const open = openId === item.id;
           return (
             <div key={item.id} className="rounded-xl bg-white/6 p-3">
-              <button className="w-full text-left" onClick={() => setOpenId(open ? null : item.id)}>
+              <button className="w-full text-left mobile:min-h-11" onClick={() => setOpenId(open ? null : item.id)}>
                 <div className="flex items-center justify-between gap-2">
                   <div className="font-medium">{item.title}</div>
                   <Badge variant="warn">{item.kind}</Badge>
@@ -188,9 +188,9 @@ function ValidationList() {
               </button>
               {open ? (
                 <div className="mt-2 space-y-2">
-                  <p>{item.summary}</p>
+                  <p className="break-words">{item.summary}</p>
                   {item.link ? (
-                    <a className="block truncate text-xs text-[#818cf8]" href={item.link} target="_blank" rel="noreferrer">
+                    <a className="block truncate text-xs text-[#818cf8] mobile:min-h-11 mobile:whitespace-normal mobile:break-all mobile:py-3.5" href={item.link} target="_blank" rel="noreferrer">
                       {item.link}
                     </a>
                   ) : null}
@@ -201,14 +201,14 @@ function ValidationList() {
                     placeholder="Commentaire pour une modification"
                     className="h-16 text-xs"
                   />
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2 mobile:sticky mobile:bottom-0 mobile:grid mobile:grid-cols-2 mobile:bg-[#272d39] mobile:py-2 tight:mobile:static">
                     <Button size="sm" variant="success" onClick={() => void decide(item.id, "approved")}>
                       Valider
                     </Button>
                     <Button size="sm" variant="danger" onClick={() => void decide(item.id, "rejected")}>
                       Refuser
                     </Button>
-                    <Button size="sm" onClick={() => void decide(item.id, "changes_requested")}>
+                    <Button size="sm" className="mobile:col-span-2" onClick={() => void decide(item.id, "changes_requested")}>
                       Demander une modif
                     </Button>
                   </div>
@@ -232,11 +232,11 @@ function GrokChat() {
   const selectAgent = useQgStore((state) => state.selectAgent);
 
   return (
-    <div className="flex h-[calc(78vh-9rem)] flex-col">
+    <div className="flex h-[calc(78vh-9rem)] flex-col mobile:h-full">
       <Button
         size="sm"
         variant="outline"
-        className="mx-4 mt-2 self-start"
+        className="mx-4 mt-2 self-start mobile:shrink-0 mobile:self-stretch kb:mobile:hidden"
         onClick={() => {
           openDesk(null);
           selectAgent(GROK_BOT_ID);
@@ -261,7 +261,7 @@ function GrokChat() {
         </div>
       </ScrollArea>
       <form
-        className="flex flex-col gap-2 border-t border-white/10 p-3"
+        className="flex flex-col gap-2 border-t border-white/10 p-3 mobile:pb-[calc(var(--qg-safe-b)+12px)]"
         onSubmit={(event) => {
           event.preventDefault();
           void sendGrokChat(draft).then(() => toast.success("Message envoyé à Grok Bot"));
@@ -273,7 +273,7 @@ function GrokChat() {
           maxLength={4000}
           onChange={(event) => setDraft(event.target.value)}
           placeholder="Message pour Grok Bot…"
-          className="h-16"
+          className="h-16 mobile:shrink-0"
         />
         <div className="flex gap-2">
           {speechRecognitionAvailable() ? (
@@ -293,7 +293,7 @@ function GrokChat() {
               {listening ? "Dictée…" : "Dicter"}
             </Button>
           ) : null}
-          <Button type="submit" size="sm" disabled={draft.trim().length === 0}>
+          <Button type="submit" size="sm" className="mobile:flex-1" disabled={draft.trim().length === 0}>
             Envoyer
           </Button>
         </div>

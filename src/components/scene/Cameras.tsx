@@ -4,10 +4,12 @@ import { OrbitControls } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { WALL_BOXES, pointInAabb, pointWalkableBase, ZONE_FOCUS } from "@/lib/building-plan";
+import { BUILDING, WALL_BOXES, pointInAabb, pointWalkableBase, ZONE_FOCUS } from "@/lib/building-plan";
 import { FIRST_PERSON_OBSTACLES } from "@/lib/furniture-plan";
+import { joystick } from "@/lib/joystick";
 import { getRuntime } from "@/lib/office-sim";
 import { useQgStore, type CameraMode } from "@/lib/store";
+import { TOUCH_QUERY, useIsMobile } from "@/lib/use-mobile";
 
 type Move = "forward" | "back" | "left" | "right" | "run";
 
@@ -33,6 +35,59 @@ const PRESETS: Record<Exclude<CameraMode, "fpv">, { position: [number, number, n
   command: { position: [0, 15, 9.5], target: [0, 0.4, -0.8], fov: 42 },
 };
 
+type Preset = (typeof PRESETS)["desk"];
+
+/** Distance from the target at which the whole building fits, seen along `direction`. */
+function fitDistance(target: THREE.Vector3, direction: THREE.Vector3, fov: number, width: number, height: number): number {
+  const tanV = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+  const right = new THREE.Vector3(0, 1, 0).cross(direction).normalize();
+  const up = direction.clone().cross(right);
+  // Keeps clear of the top bar and the bottom navigation.
+  const limitX = tanV * (width / height) * 0.97;
+  const limitY = tanV * Math.max(0.5, 1 - 140 / height);
+  const corner = new THREE.Vector3();
+  let distance = 0;
+  for (const x of [BUILDING.minX, BUILDING.maxX]) {
+    for (const y of [0, BUILDING.wallH]) {
+      for (const z of [BUILDING.minZ, BUILDING.maxZ]) {
+        corner.set(x, y, z).sub(target);
+        const reach = Math.max(Math.abs(corner.dot(right)) / limitX, Math.abs(corner.dot(up)) / limitY);
+        distance = Math.max(distance, reach + corner.dot(direction));
+      }
+    }
+  }
+  return distance;
+}
+
+/** The camera presets, reframed for phones and upright screens. Wide desktop views keep PRESETS. */
+function framing(mode: keyof typeof PRESETS, width: number, height: number, mobile: boolean): Preset {
+  const preset = PRESETS[mode];
+  const portrait = width < height;
+  if (!mobile && !portrait) return preset;
+  const target = new THREE.Vector3(...preset.target);
+  const offset = new THREE.Vector3(...preset.position).sub(target);
+  if (mode === "desk") {
+    // Upright: a step back and a taller view, so the desk and its visitor keep their sides.
+    if (portrait) offset.multiplyScalar(1.18);
+    const position = offset.add(target).toArray();
+    // Looking a little higher brings the desk down, closer to the thumbs.
+    if (portrait) return { fov: 71, position, target: [target.x, 0.98, target.z] };
+    return { ...preset, fov: 58, position };
+  }
+  const fov = portrait ? 56 : preset.fov;
+  // Steeper when upright: the floor plan then fills more of the height.
+  if (portrait) offset.y *= 1.5;
+  const direction = offset.normalize();
+  const distance = fitDistance(target, direction, fov, width, height);
+  return { ...preset, fov, position: direction.multiplyScalar(distance).add(target).toArray() };
+}
+
+function setFov(camera: THREE.Camera, fov: number) {
+  const lens = camera as THREE.PerspectiveCamera;
+  lens.fov = fov;
+  lens.updateProjectionMatrix();
+}
+
 function blocked(x: number, z: number): boolean {
   if (!pointWalkableBase(x, z)) return true;
   const boxes = [...WALL_BOXES, ...FIRST_PERSON_OBSTACLES];
@@ -46,7 +101,9 @@ export function CameraRig() {
 
 function PresetCamera() {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
-  const { camera } = useThree();
+  const { camera, size } = useThree();
+  const mobile = useIsMobile();
+  const portrait = size.width < size.height;
   const mode = useQgStore((state) => state.cameraMode);
   const selected = useQgStore((state) => state.selectedAgentId);
   const focusZone = useQgStore((state) => state.focusZone);
@@ -55,22 +112,31 @@ function PresetCamera() {
   const settled = useRef(false);
   const lastKey = useRef("");
 
+  const { position, target, fov } = framing(mode === "fpv" ? "desk" : mode, size.width, size.height, mobile);
+
   useEffect(() => {
     const preset = PRESETS[mode === "fpv" ? "desk" : mode];
     camera.position.set(...preset.position);
     camera.lookAt(...preset.target);
   }, [camera, mode]);
 
+  // The walking view keeps its own angle: give it back on the way out.
+  useEffect(() => {
+    if (!mobile && !portrait) return;
+    const before = (camera as THREE.PerspectiveCamera).fov;
+    setFov(camera, fov);
+    return () => setFov(camera, before);
+  }, [camera, fov, mobile, portrait]);
+
   useFrame((_, dt) => {
     const presetMode = mode === "fpv" ? "desk" : mode;
-    const preset = PRESETS[presetMode];
     // The desk is a fixed shot: nothing (cursor, selection, drag) moves the head.
     if (presetMode === "desk") {
-      camera.position.set(...preset.position);
-      camera.lookAt(...preset.target);
+      camera.position.set(...position);
+      camera.lookAt(...target);
       return;
     }
-    const focusKey = `${presetMode}:${selected ?? ""}:${focusZone ?? ""}`;
+    const focusKey = `${presetMode}:${selected ?? ""}:${focusZone ?? ""}:${mobile || portrait ? `${size.width}x${size.height}` : ""}`;
     if (focusKey !== lastKey.current) {
       lastKey.current = focusKey;
       settled.current = false;
@@ -80,15 +146,18 @@ function PresetCamera() {
       const runtime = getRuntime(selected);
       if (runtime?.visible) {
         goalTarget.current.set(runtime.x, 0.9, runtime.z);
-        goalPos.current.set(runtime.x + 4.2, 5.2, runtime.z + 4.6);
+        // Upright screens stand further off: there is little width.
+        const back = portrait ? 1.6 : 1;
+        goalPos.current.set(runtime.x + 4.2 * back, 0.9 + 4.3 * back, runtime.z + 4.6 * back);
       }
     } else if (focusZone && ZONE_FOCUS[focusZone] && presetMode !== "command") {
       const focus = ZONE_FOCUS[focusZone];
       goalTarget.current.set(focus.x, 0.6, focus.z);
-      goalPos.current.set(focus.x + 6.4, 7.2, focus.z + 7.1);
+      const back = portrait ? 1.6 : 1;
+      goalPos.current.set(focus.x + 6.4 * back, 0.6 + 6.6 * back, focus.z + 7.1 * back);
     } else {
-      goalPos.current.set(...preset.position);
-      goalTarget.current.set(...preset.target);
+      goalPos.current.set(...position);
+      goalTarget.current.set(...target);
     }
 
     const blend = 1 - Math.exp(-dt * (settled.current ? 4 : 3.2));
@@ -114,7 +183,8 @@ function PresetCamera() {
       dampingFactor={0.08}
       maxPolarAngle={Math.PI / 2.15}
       minDistance={4}
-      maxDistance={40}
+      maxDistance={mobile || portrait ? 100 : 40}
+      rotateSpeed={mobile ? 0.7 : 1}
       target={PRESETS[mode === "fpv" ? "desk" : mode].target}
     />
   );
@@ -122,12 +192,18 @@ function PresetCamera() {
 
 function FirstPersonCamera() {
   const { camera, gl } = useThree();
-  const yaw = useRef(0);
+  // Phones and tablets start back and to the side of the queue, facing Léo's desk,
+  // so nobody stands between the camera and what it looks at.
+  const touchStart = typeof window !== "undefined" && window.matchMedia(TOUCH_QUERY).matches;
+  const yaw = useRef(touchStart ? 2.78 : 0);
   const pitch = useRef(-0.04);
-  const pos = useRef(new THREE.Vector3(0.9, 1.6, 0.35));
+  const pos = useRef(touchStart ? new THREE.Vector3(-1.5, 1.6, 3.8) : new THREE.Vector3(0.9, 1.6, 0.35));
   const vel = useRef({ x: 0, z: 0 });
   const dragging = useRef(false);
   const lastPointer = useRef({ x: 0, y: 0 });
+  /** The finger that turns the head; another one may hold the joystick. */
+  const finger = useRef<{ id: number; x: number; y: number } | null>(null);
+  const pointerType = useRef("mouse");
 
   useEffect(() => {
     // Development only: ?x=&z=&yaw= chooses where the walk starts, for screenshots.
@@ -162,15 +238,30 @@ function FirstPersonCamera() {
       lastPointer.current = { x: event.clientX, y: event.clientY };
     };
     const pointerDown = (event: PointerEvent) => {
+      pointerType.current = event.pointerType;
       if (event.button !== 0) return;
+      if (event.pointerType !== "mouse") {
+        finger.current ??= { id: event.pointerId, x: event.clientX, y: event.clientY };
+        return;
+      }
       dragging.current = true;
       lastPointer.current = { x: event.clientX, y: event.clientY };
     };
-    const pointerUp = () => {
-      dragging.current = false;
+    const pointerMove = (event: PointerEvent) => {
+      const touch = finger.current;
+      if (!touch || touch.id !== event.pointerId) return;
+      // A finger travels less than a mouse: turn a little faster.
+      look((event.clientX - touch.x) * 1.8, (event.clientY - touch.y) * 1.8);
+      touch.x = event.clientX;
+      touch.y = event.clientY;
+    };
+    const pointerUp = (event: PointerEvent) => {
+      if (finger.current?.id === event.pointerId) finger.current = null;
+      if (event.pointerType === "mouse") dragging.current = false;
     };
     const click = (event: MouseEvent) => {
       if (event.detail > 1) return;
+      if (pointerType.current !== "mouse" || window.matchMedia(TOUCH_QUERY).matches) return;
       if (document.pointerLockElement !== gl.domElement) void gl.domElement.requestPointerLock();
     };
     window.addEventListener("keydown", down);
@@ -178,6 +269,8 @@ function FirstPersonCamera() {
     window.addEventListener("blur", release);
     window.addEventListener("mousemove", move);
     window.addEventListener("pointerup", pointerUp);
+    window.addEventListener("pointercancel", pointerUp);
+    window.addEventListener("pointermove", pointerMove);
     gl.domElement.addEventListener("pointerdown", pointerDown);
     gl.domElement.addEventListener("dblclick", click);
     return () => {
@@ -186,6 +279,8 @@ function FirstPersonCamera() {
       window.removeEventListener("blur", release);
       window.removeEventListener("mousemove", move);
       window.removeEventListener("pointerup", pointerUp);
+      window.removeEventListener("pointercancel", pointerUp);
+      window.removeEventListener("pointermove", pointerMove);
       gl.domElement.removeEventListener("pointerdown", pointerDown);
       gl.domElement.removeEventListener("dblclick", click);
       if (document.pointerLockElement) document.exitPointerLock();
@@ -197,9 +292,10 @@ function FirstPersonCamera() {
   useFrame((_, dt) => {
     const step = Math.min(dt, 0.05);
     const moves = new Set(held.values());
-    let forward = (moves.has("forward") ? 1 : 0) - (moves.has("back") ? 1 : 0);
-    let strafe = (moves.has("right") ? 1 : 0) - (moves.has("left") ? 1 : 0);
-    const length = Math.hypot(forward, strafe) || 1;
+    let forward = (moves.has("forward") ? 1 : 0) - (moves.has("back") ? 1 : 0) - joystick.y;
+    let strafe = (moves.has("right") ? 1 : 0) - (moves.has("left") ? 1 : 0) + joystick.x;
+    // Never faster than one step; a half-pushed stick walks slowly.
+    const length = Math.max(1, Math.hypot(forward, strafe));
     forward /= length;
     strafe /= length;
     const running = moves.has("run");

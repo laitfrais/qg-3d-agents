@@ -16,8 +16,11 @@ export function QgApp() {
   }, [hydrate]);
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#0b1220]">
-      <SceneLoader />
+    <main className="relative h-dvh w-screen overflow-hidden overscroll-none bg-[#0b1220]">
+      {/* On phones the 3D tags stay under the HUD and its sheets. */}
+      <div className="h-full w-full mobile:relative mobile:isolate touch:touch-none touch:select-none touch:[-webkit-touch-callout:none]">
+        <SceneLoader />
+      </div>
       <QgHud />
       <Toaster />
     </main>

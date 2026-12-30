@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { Mic } from "lucide-react";
+import { MessageCircle, Mic } from "lucide-react";
 import { ATTACHMENT_PLACEHOLDER } from "@/lib/chat";
+import { useIsTouch } from "@/lib/use-mobile";
 import { speakFrench, speechRecognitionAvailable, startPushToTalk, stopSpeech } from "@/lib/speech";
 import { useQgStore } from "@/lib/store";
 
@@ -23,6 +24,11 @@ export function VoiceHud() {
   const agents = useQgStore((state) => state.agents);
   const setVoiceLive = useQgStore((state) => state.setVoiceLive);
   const sendVoice = useQgStore((state) => state.sendVoice);
+  const cameraMode = useQgStore((state) => state.cameraMode);
+  const walkNearbyId = useQgStore((state) => state.walkNearbyId);
+  const selectAgent = useQgStore((state) => state.selectAgent);
+  const touch = useIsTouch();
+  const nearby = touch && cameraMode === "fpv" ? agents.find((agent) => agent.id === walkNearbyId) : undefined;
   const session = useRef<{ stop: () => void } | null>(null);
   const held = useRef(false);
   const beginRef = useRef<() => void>(() => undefined);
@@ -79,7 +85,12 @@ export function VoiceHud() {
   }, [sendVoice, setVoiceLive]);
 
   return (
-    <div className="pointer-events-none absolute bottom-16 left-1/2 z-20 flex w-[min(92vw,28rem)] -translate-x-1/2 flex-col items-center gap-2">
+    <div
+      // Walking on a phone, the bottom-left corner belongs to the joystick.
+      className={`pointer-events-none absolute bottom-16 left-1/2 z-20 flex w-[min(92vw,28rem)] -translate-x-1/2 flex-col items-center gap-2 mobile:bottom-[calc(var(--qg-nav)+8px)] ${
+        cameraMode === "fpv" ? "mobile:left-auto mobile:right-2 mobile:w-[calc(100vw-9rem)] mobile:max-w-[20rem] mobile:translate-x-0 mobile:items-end" : ""
+      }`}
+    >
       {listening || transcript || line ? (
         <div className="pointer-events-auto w-full rounded-2xl border border-white/40 bg-[#f6f1e7]/94 px-3 py-2 text-[#2a2118] shadow-sm backdrop-blur-md">
           <div className="flex items-center gap-2 text-[11px] font-medium">
@@ -95,9 +106,21 @@ export function VoiceHud() {
           {hint || "La conversation vocale demande Chrome ou Edge."}
         </div>
       ) : null}
+      {/* Touch screens have no "E" key: talking to the nearby agent is a button. */}
+      {nearby ? (
+        <button
+          type="button"
+          data-label-avoid
+          className="pointer-events-auto flex min-h-11 items-center gap-2 rounded-full bg-[#2a2118] px-4 text-[#f6f1e7] shadow-sm"
+          onClick={() => selectAgent(nearby.id)}
+        >
+          <MessageCircle className="h-4 w-4" />
+          <span className="text-sm font-medium">Parler avec {nearby.name}</span>
+        </button>
+      ) : null}
       <button
         data-label-avoid
-        className={`pointer-events-auto flex items-center gap-2 rounded-full border border-white/40 px-3 py-1.5 text-xs shadow-sm backdrop-blur-md ${
+        className={`pointer-events-auto flex touch-none select-none [-webkit-touch-callout:none] mobile:min-h-11 mobile:px-4 items-center gap-2 rounded-full border border-white/40 px-3 py-1.5 text-xs shadow-sm backdrop-blur-md ${
           listening ? "bg-[#dc2626] text-white" : "bg-[#f6f1e7]/92 text-[#2a2118]"
         }`}
         onPointerDown={(event) => {
@@ -105,12 +128,15 @@ export function VoiceHud() {
           beginRef.current();
         }}
         onPointerUp={() => endRef.current()}
+        onPointerCancel={() => endRef.current()}
+        // A long press must not open the system menu.
+        onContextMenu={(event) => event.preventDefault()}
         onPointerLeave={() => {
           if (held.current) endRef.current();
         }}
       >
         <Mic className="h-3.5 w-3.5" />
-        {listening ? "Relâche pour envoyer" : "Maintenir pour parler · V"}
+        {listening ? "Relâche pour envoyer" : touch ? "Maintenir pour parler" : "Maintenir pour parler · V"}
       </button>
     </div>
   );

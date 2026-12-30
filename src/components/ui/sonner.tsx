@@ -7,6 +7,8 @@ export function Toaster() {
     <Sonner
       theme="dark"
       position="top-center"
+      // Below the phone top bar.
+      mobileOffset={{ top: "var(--qg-top)" }}
       toastOptions={{
         className: "border border-white/10 bg-[#121a2b] text-[#e8eef8]",
       }}

@@ -17,7 +17,7 @@ export function CommandInput({ className, ...props }: ComponentProps<typeof Comm
   return (
     <CommandPrimitive.Input
       className={cn(
-        "h-10 w-full border-b border-white/10 bg-transparent px-3 text-sm outline-none placeholder:text-[#93a4bd]",
+        "h-10 w-full border-b border-white/10 bg-transparent px-3 text-sm outline-none placeholder:text-[#93a4bd] mobile:h-14 mobile:shrink-0 mobile:pr-16",
         className,
       )}
       {...props}
@@ -41,7 +41,7 @@ export function CommandItem({ className, ...props }: ComponentProps<typeof Comma
   return (
     <CommandPrimitive.Item
       className={cn(
-        "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm data-[selected=true]:bg-white/10",
+        "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm data-[selected=true]:bg-white/10 mobile:min-h-11",
         className,
       )}
       {...props}

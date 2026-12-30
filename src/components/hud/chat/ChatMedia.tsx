@@ -68,7 +68,7 @@ export function AudioPlayer({ src, durationMs, onDark }: { src: string; duration
       <button
         type="button"
         aria-label={playing ? "Pause" : "Écouter la note vocale"}
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${onDark ? "bg-[#f6f1e7] text-[#2a2118]" : "bg-[#2a2118] text-[#f6f1e7]"}`}
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full mobile:h-11 mobile:w-11 ${onDark ? "bg-[#f6f1e7] text-[#2a2118]" : "bg-[#2a2118] text-[#f6f1e7]"}`}
         onClick={() => {
           const element = audio.current;
           if (!element) return;
@@ -89,7 +89,7 @@ export function AudioPlayer({ src, durationMs, onDark }: { src: string; duration
           if (audio.current) audio.current.currentTime = Number(event.target.value);
           setAt(Number(event.target.value));
         }}
-        className="h-1 min-w-0 flex-1 accent-[#d6a23e]"
+        className="h-1 min-w-0 flex-1 accent-[#d6a23e] mobile:h-11"
       />
       <span className="shrink-0 pr-1 text-[11px] tabular-nums">{formatDuration((playing || at > 0 ? at : total) * 1000)}</span>
     </div>

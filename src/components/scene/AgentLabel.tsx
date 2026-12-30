@@ -205,7 +205,10 @@ export function AgentLabel({
     if (depth <= 0) return;
 
     // Constant size on screen up close, gently smaller far away.
-    const fit = THREE.MathUtils.clamp(size.height / 900, 0.68, 1.15);
+    // Upright phones see the open-space from far away: smaller tags keep the rooms readable.
+    const mode = useQgStore.getState().cameraMode;
+    const narrowOverview = size.width < size.height && size.width < 768 && (mode === "openspace" || mode === "command");
+    const fit = narrowOverview ? 0.5 : THREE.MathUtils.clamp(size.height / 900, 0.68, 1.15);
     const pixels = fit * emphasis * (faded ? 0.82 : 1) * THREE.MathUtils.clamp(9 / distance, 0.7, 1);
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
     const worldPerPixel = (2 * depth * tan) / size.height;

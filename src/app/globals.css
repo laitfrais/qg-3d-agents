@@ -1,5 +1,33 @@
 @import "tailwindcss";
 
+/* Phone layout and touch screens. Keep in step with src/lib/use-mobile.ts. */
+@custom-variant mobile {
+  @media (max-width: 767px), ((max-height: 499px) and (orientation: landscape) and (pointer: coarse)), ((max-width: 1023px) and (orientation: portrait) and (pointer: coarse)) {
+    @slot;
+  }
+}
+@custom-variant touch {
+  @media (pointer: coarse) and (hover: none) {
+    @slot;
+  }
+}
+
+/* On-screen keyboard open (set by src/lib/use-visual-viewport.ts). */
+@custom-variant kb {
+  html[data-qg-keyboard] & {
+    @slot;
+  }
+}
+/* Little height left: keyboard open, or a phone held sideways. */
+@custom-variant tight {
+  @media (max-height: 499px) and (pointer: coarse) {
+    @slot;
+  }
+  html[data-qg-keyboard] & {
+    @slot;
+  }
+}
+
 :root {
   --qg-bg: #0b1220;
   --qg-panel: #121a2b;
@@ -12,6 +40,19 @@
   --qg-warn: #f0b429;
   --qg-ok: #3ecf8e;
   --qg-danger: #f07178;
+  /* Room taken by the phone top bar and bottom navigation, safe areas included. */
+  --qg-top: calc(env(safe-area-inset-top, 0px) + 60px);
+  --qg-nav: calc(env(safe-area-inset-bottom, 0px) + 60px);
+  --qg-sheet-h: min(85dvh, calc(100dvh - var(--qg-top) - var(--qg-nav)));
+  --qg-safe-b: env(safe-area-inset-bottom, 0px);
+}
+
+/* With the keyboard open, sheets stand on it and take all the height left. */
+html[data-qg-keyboard] {
+  --qg-top: calc(env(safe-area-inset-top, 0px) + var(--qg-vv-top, 0px));
+  --qg-nav: var(--qg-kb, 0px);
+  --qg-sheet-h: calc(var(--qg-vvh, 100dvh) - env(safe-area-inset-top, 0px));
+  --qg-safe-b: 0px;
 }
 
 html,
@@ -41,4 +82,28 @@ textarea {
 .qg-scroll::-webkit-scrollbar-thumb {
   background: #314564;
   border-radius: 99px;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  html,
+  body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  canvas {
+    touch-action: none;
+  }
+
+  button {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Below 16px, iOS zooms the page when a field takes the focus. */
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }

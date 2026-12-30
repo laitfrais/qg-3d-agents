@@ -93,7 +93,7 @@ type Filter = (typeof FILTERS)[number]["source"] | null;
 
 function SourceFilters({ cards, filter, onChange }: { cards: InboxCard[]; filter: Filter; onChange: (filter: Filter) => void }) {
   const style = (active: boolean) =>
-    `flex h-7 items-center justify-center gap-1.5 rounded-lg border ${
+    `flex h-7 items-center justify-center gap-1.5 rounded-lg border mobile:h-11 ${
       active ? "border-[#2a2118] bg-[#2a2118] text-[#f6f1e7]" : "border-black/10 bg-white hover:bg-[#efe6d4]"
     }`;
   return (
@@ -118,7 +118,7 @@ function SourceFilters({ cards, filter, onChange }: { cards: InboxCard[]; filter
             <span className={`flex h-5 w-5 items-center justify-center rounded-md bg-white ${color}`}>
               <SourceIcon source={source} className="h-3.5 w-3.5" />
             </span>
-            <span className="text-xs font-semibold tabular-nums">{count}</span>
+            <span className="text-xs font-semibold tabular-nums mobile:text-sm">{count}</span>
           </button>
         );
       })}
@@ -165,7 +165,7 @@ function IconAction({ label, onClick, active, children }: { label: string; onCli
           type="button"
           aria-label={label}
           aria-pressed={active}
-          className={`flex h-8 w-8 items-center justify-center rounded-lg border ${
+          className={`flex h-8 w-8 items-center justify-center rounded-lg border mobile:h-11 mobile:w-11 ${
             active ? "border-[#b45309] bg-[#fde68a] text-[#7c2d12]" : "border-black/10 bg-white text-[#3f342a] hover:bg-[#efe6d4]"
           }`}
           onClick={(event) => {
@@ -205,19 +205,20 @@ function Row({ card, now }: { card: InboxCard; now: number }) {
     >
       <div className="flex items-center gap-2.5">
         <PersonAvatar card={card} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1">
-            <div className="min-w-0 flex-1 truncate text-[15px] font-semibold leading-5" title={name}>
+        <div className="min-w-0 flex-1 mobile:flex mobile:flex-col mobile:gap-1">
+          <div className="flex items-center gap-1 mobile:contents">
+            <div className="min-w-0 flex-1 truncate mobile:flex-none text-[15px] font-semibold leading-5" title={name}>
               {name}
               {card.ids.length > 1 ? <span className="ml-1 text-[11px] font-normal text-[#7a6651]">+{card.ids.length - 1}</span> : null}
             </div>
+            <div className="contents mobile:order-last mobile:flex mobile:items-center mobile:justify-end mobile:gap-1">
             {card.permalink ? (
               <a
                 href={card.permalink}
                 target="_blank"
                 rel="noopener noreferrer"
                 title={card.source === "mail" ? "Ouvrir le mail" : `Ouvrir le message sur ${SOURCE_LABEL[card.source]}`}
-                className="flex h-8 items-center gap-1 rounded-lg bg-[#2a2118] px-3 text-[13px] font-medium text-[#f6f1e7] hover:bg-[#46372a]"
+                className="flex h-8 items-center gap-1 rounded-lg bg-[#2a2118] px-3 text-[13px] font-medium text-[#f6f1e7] hover:bg-[#46372a] mobile:mr-auto mobile:h-11 mobile:px-4"
                 onClick={dropFocus}
               >
                 Voir <ExternalLink className="h-3.5 w-3.5" />
@@ -232,17 +233,18 @@ function Row({ card, now }: { card: InboxCard; now: number }) {
             <IconAction label="Répondu" onClick={() => void act("answered")}>
               <Check className="h-5 w-5 text-[#15803d]" />
             </IconAction>
+            </div>
           </div>
           {snoozing ? (
             // In the row itself: a floating menu would be clipped by the scrolling list.
-            <div role="menu" aria-label={`Reporter ${name}`} className="flex items-center gap-1">
+            <div role="menu" aria-label={`Reporter ${name}`} className="flex items-center gap-1 mobile:flex-wrap">
               <span className="text-[11px] text-[#7a6651]">Plus tard :</span>
               {SNOOZE_OPTIONS.map((option) => (
                 <button
                   key={option}
                   type="button"
                   role="menuitem"
-                  className="h-6 rounded-md border border-black/15 bg-white px-2.5 text-xs font-medium hover:bg-[#2a2118] hover:text-white"
+                  className="h-6 rounded-md border border-black/15 bg-white px-2.5 text-xs font-medium hover:bg-[#2a2118] hover:text-white mobile:h-11 mobile:min-w-11 mobile:px-3"
                   onClick={(event) => {
                     dropFocus(event);
                     setSnoozing(false);
@@ -253,12 +255,12 @@ function Row({ card, now }: { card: InboxCard; now: number }) {
                   <span className="block text-xs">{SNOOZE_LABEL[option]}</span>
                 </button>
               ))}
-              <button type="button" aria-label="Fermer" className="ml-auto h-5 w-5 rounded-md hover:bg-black/5" onClick={() => setSnoozing(false)}>
+              <button type="button" aria-label="Fermer" className="ml-auto h-5 w-5 rounded-md hover:bg-black/5 mobile:h-11 mobile:w-11" onClick={() => setSnoozing(false)}>
                 <X className="mx-auto h-3.5 w-3.5" />
               </button>
             </div>
           ) : (
-            <div className="truncate text-[13px] leading-5" title={card.subject}>
+            <div className="truncate text-[13px] leading-5 mobile:line-clamp-2 mobile:whitespace-normal mobile:break-words" title={card.subject}>
               <span className="text-xs font-semibold text-[#92400e]">{waitLabel(card.receivedAt, now)}</span> · {card.subject}
             </div>
           )}
@@ -296,27 +298,29 @@ export function InboxBoard({ onClose }: { onClose?: () => void }) {
       aria-label="Ils attendent ta réponse"
       data-label-avoid
       // Short enough to stay above the desk monitor; the list scrolls past that.
-      className="pointer-events-auto absolute right-3 top-14 max-[1279px]:top-[100px] flex max-h-[max(220px,calc(41vh-56px))] w-[408px] flex-col rounded-2xl border border-white/50 bg-[#f1eadc]/96 p-1.5 text-[#2a2118] shadow-lg backdrop-blur-md"
+      className="pointer-events-auto absolute right-3 top-14 max-[1279px]:top-[100px] flex max-h-[max(220px,calc(41vh-56px))] w-[408px] flex-col rounded-2xl border border-white/50 bg-[#f1eadc]/96 p-1.5 text-[#2a2118] shadow-lg backdrop-blur-md mobile:fixed mobile:inset-x-0 mobile:bottom-[var(--qg-nav)] mobile:top-auto mobile:z-40 mobile:h-[var(--qg-sheet-h)] mobile:max-h-none mobile:w-full mobile:rounded-b-none mobile:rounded-t-3xl mobile:p-2"
     >
+      <span aria-hidden className="mx-auto mb-1 hidden h-1 w-10 shrink-0 rounded-full bg-black/20 mobile:block" />
       <header className="flex items-center gap-1.5 px-1 pb-1">
-        <h2 className="whitespace-nowrap text-sm font-semibold">Ils attendent ta réponse</h2>
+        <h2 className="min-w-0 truncate text-sm font-semibold">Ils attendent ta réponse</h2>
         <span className="rounded-full bg-[#2a2118] px-1.5 text-[11px] font-semibold text-[#f6f1e7]">{cards.length}</span>
-        {demo ? <span className="rounded-full border border-[#d97706]/60 px-1.5 text-[10px] text-[#92400e]">démo</span> : null}
+        {demo ? <span className="rounded-full border border-[#d97706]/60 px-1.5 text-[10px] text-[#92400e] mobile:hidden">démo</span> : null}
         <button
           type="button"
           disabled={busy}
-          className="ml-auto flex h-6 items-center gap-1 rounded-lg border border-black/15 bg-white px-2 text-[11px] font-medium hover:bg-[#efe6d4] disabled:opacity-60"
+          className="ml-auto flex h-6 items-center gap-1 rounded-lg border border-black/15 bg-white px-2 text-[11px] font-medium hover:bg-[#efe6d4] disabled:opacity-60 mobile:h-11 mobile:w-11 mobile:shrink-0 mobile:justify-center"
+          aria-label="Actualiser"
           onClick={(event) => {
             dropFocus(event);
             void refresh();
           }}
         >
           <RefreshCw className={`h-3 w-3 ${busy ? "animate-spin" : ""}`} />
-          <span className="text-[11px]">Actualiser</span>
+          <span className="text-[11px] mobile:hidden">Actualiser</span>
         </button>
         {onClose ? (
-          <button type="button" aria-label="Fermer la liste" className="h-6 w-6 rounded-lg hover:bg-black/5" onClick={onClose}>
-            <X className="mx-auto h-3.5 w-3.5" />
+          <button type="button" aria-label="Fermer" className="h-6 w-6 rounded-lg hover:bg-black/5 mobile:h-11 mobile:w-11 mobile:shrink-0 mobile:rounded-full mobile:bg-black/8" onClick={onClose}>
+            <X className="mx-auto h-3.5 w-3.5 mobile:h-5 mobile:w-5" />
           </button>
         ) : null}
       </header>
@@ -324,7 +328,7 @@ export function InboxBoard({ onClose }: { onClose?: () => void }) {
       {shown.length === 0 ? (
         <p className="px-2 py-4 text-center text-xs text-[#6b5b4b]">{emptyText}</p>
       ) : (
-        <ul className="min-h-0 space-y-[3px] overflow-y-auto overscroll-contain pr-0.5">
+        <ul className="min-h-0 space-y-[3px] overflow-y-auto overscroll-contain pr-0.5 mobile:flex-1">
           {shown.map((card) => (
             <Row key={card.id} card={card} now={now} />
           ))}

@@ -34,6 +34,7 @@ import { agentDisplayName, isStale } from "@/lib/display";
 import { GROK_BOT_ID } from "@/lib/ids";
 import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus } from "@/lib/status";
 import { useQgStore } from "@/lib/store";
+import { TOUCH_QUERY, useIsTouch } from "@/lib/use-mobile";
 import type { ChatMessage, DisplayStatus } from "@/lib/types";
 import { Attachment, AudioPlayer } from "./ChatMedia";
 import { useVoiceRecorder } from "./useVoiceRecorder";
@@ -183,6 +184,7 @@ export function ChatPanel({ agentId }: { agentId: string }) {
   const { messages, failed, loading } = useThread(agentId);
   const grok = agentId === GROK_BOT_ID;
   const name = grok ? "Grok Bot" : agent ? agentDisplayName(agent) : "Agent";
+  const touch = useIsTouch();
 
   const [text, setText] = useState(() => drafts.get(agentId)?.text ?? "");
   const [files, setFiles] = useState<PendingFile[]>(() => drafts.get(agentId)?.files ?? []);
@@ -238,9 +240,20 @@ export function ChatPanel({ agentId }: { agentId: string }) {
 
   useEffect(() => {
     if (document.pointerLockElement) document.exitPointerLock();
+    // On touch screens the focus would open the keyboard over the conversation.
+    if (window.matchMedia(TOUCH_QUERY).matches) return;
     const timer = window.setTimeout(() => textarea.current?.focus(), 60);
     return () => window.clearTimeout(timer);
   }, []);
+
+  // The keyboard and a growing composer shrink the thread: stay on the last message.
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+    const observer = new ResizeObserver(stick);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [stick]);
 
   useLayoutEffect(() => {
     const node = textarea.current;
@@ -265,7 +278,7 @@ export function ChatPanel({ agentId }: { agentId: string }) {
     atBottom.current = true;
     filesRef.current = [...filesRef.current, ...accepted];
     setFiles(filesRef.current);
-    textarea.current?.focus();
+    if (!window.matchMedia(TOUCH_QUERY).matches) textarea.current?.focus();
   }, []);
 
   const submit = useCallback(
@@ -380,12 +393,15 @@ export function ChatPanel({ agentId }: { agentId: string }) {
           setDragging(false);
           addFiles(Array.from(event.dataTransfer.files));
         }}
-        className="pointer-events-auto fixed bottom-16 right-3 top-24 z-30 flex w-[min(460px,calc(100%-1.5rem))] flex-col overflow-hidden rounded-2xl border border-white/50 bg-[#f6f1e7] text-[#2a2118] shadow-2xl outline-none"
+        className="pointer-events-auto fixed bottom-16 right-3 top-24 z-30 flex w-[min(460px,calc(100%-1.5rem))] flex-col overflow-hidden rounded-2xl border border-white/50 bg-[#f6f1e7] text-[#2a2118] shadow-2xl outline-none mobile:inset-x-0 mobile:bottom-[var(--qg-kb,0px)] mobile:top-[var(--qg-top)] mobile:z-[45] mobile:w-full mobile:rounded-b-none mobile:rounded-t-3xl mobile:border-x-0 mobile:border-b-0 mobile:pl-[env(safe-area-inset-left)] mobile:pr-[env(safe-area-inset-right)] tight:mobile:top-[calc(env(safe-area-inset-top,0px)+var(--qg-vv-top,0px))] tight:mobile:rounded-none"
       >
-        <header className="border-b border-black/10 px-3 py-2">
+        <span aria-hidden className="mx-auto mt-1.5 hidden h-1 w-10 shrink-0 rounded-full bg-black/20 mobile:block tight:!hidden" />
+        <header className="border-b border-black/10 px-3 py-2 tight:mobile:py-1">
           <div className="flex items-center gap-2.5">
             {agent ? (
-              <AgentAvatar agent={agent} size={40} />
+              <span className="shrink-0 tight:mobile:hidden">
+                <AgentAvatar agent={agent} size={40} />
+              </span>
             ) : (
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#2a2118] text-sm font-semibold text-[#f6e7c1]">GB</span>
             )}
@@ -404,17 +420,17 @@ export function ChatPanel({ agentId }: { agentId: string }) {
                 )}
               </p>
             </div>
-            <button type="button" aria-label="Fermer la conversation" title="Fermer (Échap)" onClick={close} className="rounded-lg p-1.5 hover:bg-black/5">
-              <X className="h-4 w-4" />
+            <button type="button" aria-label="Fermer" title={touch ? undefined : "Fermer (Échap)"} onClick={close} className="rounded-lg p-1.5 hover:bg-black/5 mobile:flex mobile:h-11 mobile:w-11 mobile:items-center mobile:justify-center mobile:rounded-full mobile:bg-black/8">
+              <X className="h-4 w-4 mobile:h-5 mobile:w-5" />
             </button>
           </div>
           {!grok ? (
-            <div className="mt-1 flex items-baseline gap-2 text-xs">
-              <button type="button" onClick={() => setExpanded((open) => !open)} className="min-w-0 flex-1 text-left" title="Voir le résumé">
-                <span className={`block text-xs ${expanded ? "" : "truncate"}`}>{live?.summary || "Aucun résumé."}</span>
+            <div className="mt-1 flex items-baseline gap-2 text-xs mobile:items-center tight:mobile:hidden">
+              <button type="button" onClick={() => setExpanded((open) => !open)} className="min-w-0 flex-1 text-left mobile:min-h-11" title="Voir le résumé">
+                <span className={`block text-xs ${expanded ? "mobile:max-h-32 mobile:overflow-y-auto" : "truncate mobile:line-clamp-2 mobile:whitespace-normal"}`}>{live?.summary || "Aucun résumé."}</span>
               </button>
               {live?.link ? (
-                <a href={live.link} target="_blank" rel="noreferrer" title={live.link} className="shrink-0 font-medium text-[#6d28d9] underline">
+                <a href={live.link} target="_blank" rel="noreferrer" title={live.link} className="shrink-0 font-medium text-[#6d28d9] underline mobile:flex mobile:h-11 mobile:min-w-11 mobile:items-center mobile:justify-center">
                   Lien
                 </a>
               ) : null}
@@ -430,7 +446,7 @@ export function ChatPanel({ agentId }: { agentId: string }) {
               atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
               setAway(!atBottom.current);
             }}
-            className="h-full space-y-2 overflow-y-auto px-3 py-3"
+            className="h-full space-y-2 overflow-y-auto overscroll-contain px-3 py-3"
           >
             {failed ? <p className="text-center text-xs text-[#b91c1c]">Conversation indisponible pour le moment, nouvel essai…</p> : null}
             {messages.length === 0 && outbox.length === 0 && !pendingQuestion ? (
@@ -474,12 +490,12 @@ export function ChatPanel({ agentId }: { agentId: string }) {
                 }}
                 status={
                   item.error ? (
-                    <span className="flex items-center gap-1.5 text-[#fca5a5]">
+                    <span className="flex flex-wrap items-center justify-end gap-1.5 text-[#fca5a5]">
                       Échec ({item.error})
-                      <button type="button" className="underline" onClick={() => retryOutgoing(agentId, item.id)}>
+                      <button type="button" className="underline mobile:min-h-11 mobile:min-w-11" onClick={() => retryOutgoing(agentId, item.id)}>
                         Réessayer
                       </button>
-                      <button type="button" className="underline" onClick={() => discardOutgoing(agentId, item.id)}>
+                      <button type="button" className="underline mobile:min-h-11 mobile:min-w-11" onClick={() => discardOutgoing(agentId, item.id)}>
                         Supprimer
                       </button>
                     </span>
@@ -504,7 +520,7 @@ export function ChatPanel({ agentId }: { agentId: string }) {
                 atBottom.current = true;
                 scrollToBottom();
               }}
-              className="absolute bottom-2 right-3 rounded-full border border-black/10 bg-[#fffdf8] p-2 shadow-md"
+              className="absolute bottom-2 right-3 rounded-full border border-black/10 bg-[#fffdf8] p-2 shadow-md mobile:flex mobile:h-11 mobile:w-11 mobile:items-center mobile:justify-center"
             >
               <ArrowDown className="h-4 w-4" />
             </button>
@@ -512,25 +528,25 @@ export function ChatPanel({ agentId }: { agentId: string }) {
         </div>
 
         <form
-          className="border-t border-black/10 bg-[#efe8d8]/70 p-2"
+          className="border-t border-black/10 bg-[#efe8d8]/70 p-2 mobile:pb-[calc(var(--qg-safe-b)+8px)]"
           onSubmit={(event) => {
             event.preventDefault();
             submit();
           }}
         >
           {files.length > 0 ? (
-            <ul className="mb-2 flex max-h-40 flex-wrap gap-2 overflow-y-auto pr-2 pt-2" aria-label="Pièces jointes à envoyer">
+            <ul className="mb-2 flex max-h-40 flex-wrap gap-2 overflow-y-auto pr-2 pt-2 tight:mobile:max-h-20" aria-label="Pièces jointes à envoyer">
               {files.map((entry) => (
-                <li key={entry.key} data-chat-pending className="relative max-w-full">
+                <li key={entry.key} data-chat-pending className="relative max-w-full mobile:flex mobile:items-center mobile:gap-1">
                   {isImage(entry.mime) ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={entry.url} alt={entry.file.name} title={entry.file.name} className="h-16 w-16 rounded-xl border border-black/10 bg-white object-cover" />
                   ) : entry.mime.startsWith("audio/") ? (
-                    <div className="rounded-full border border-black/10 bg-white">
+                    <div className="min-w-0 rounded-full border border-black/10 bg-white">
                       <AudioPlayer src={entry.url} durationMs={entry.durationMs} onDark={false} />
                     </div>
                   ) : (
-                    <div className="flex h-16 w-44 items-center gap-2 rounded-xl border border-black/10 bg-white px-2">
+                    <div className="flex h-16 w-44 min-w-0 items-center gap-2 rounded-xl border border-black/10 bg-white px-2">
                       <FileIcon className="h-6 w-6 shrink-0" />
                       <span className="min-w-0">
                         <span className="block truncate text-xs font-medium">{entry.file.name}</span>
@@ -546,9 +562,9 @@ export function ChatPanel({ agentId }: { agentId: string }) {
                       URL.revokeObjectURL(entry.url);
                       setFiles((current) => current.filter((item) => item.key !== entry.key));
                     }}
-                    className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#2a2118] text-[#f6f1e7]"
+                    className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#2a2118] text-[#f6f1e7] mobile:static mobile:h-11 mobile:w-11 mobile:shrink-0 mobile:bg-black/8 mobile:text-[#2a2118]"
                   >
-                    <X className="h-3 w-3" />
+                    <X className="h-3 w-3 mobile:h-5 mobile:w-5" />
                   </button>
                 </li>
               ))}
@@ -559,15 +575,15 @@ export function ChatPanel({ agentId }: { agentId: string }) {
             <div data-chat-recording className="space-y-1">
               {recorder.transcript ? <p className="max-h-16 overflow-y-auto px-2 text-xs italic">{recorder.transcript}</p> : null}
               <div className="flex items-center gap-2">
-                <button type="button" aria-label="Annuler l'enregistrement" title="Annuler" onClick={() => recorder.stop("cancel")} className="rounded-full p-2 hover:bg-black/5">
+                <button type="button" aria-label="Annuler l'enregistrement" title="Annuler" onClick={() => recorder.stop("cancel")} className="rounded-full p-2 hover:bg-black/5 mobile:flex mobile:h-11 mobile:w-11 mobile:shrink-0 mobile:items-center mobile:justify-center">
                   <Trash2 className="h-4 w-4" />
                 </button>
                 <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#dc2626]" />
                 <span className="flex-1 text-sm tabular-nums">{formatDuration(recorder.elapsed)}</span>
-                <button type="button" aria-label="Arrêter et réécouter" title="Arrêter et réécouter" onClick={() => recorder.stop("keep")} className="rounded-full border border-black/15 bg-white p-2">
+                <button type="button" aria-label="Arrêter et réécouter" title="Arrêter et réécouter" onClick={() => recorder.stop("keep")} className="rounded-full border border-black/15 bg-white p-2 mobile:flex mobile:h-11 mobile:w-11 mobile:shrink-0 mobile:items-center mobile:justify-center">
                   <Square className="h-4 w-4" />
                 </button>
-                <button type="button" aria-label="Envoyer la note vocale" title="Envoyer" autoFocus onClick={() => recorder.stop("send")} className="rounded-full bg-[#2a2118] p-2 text-[#f6f1e7]">
+                <button type="button" aria-label="Envoyer la note vocale" title="Envoyer" autoFocus onClick={() => recorder.stop("send")} className="rounded-full bg-[#2a2118] p-2 text-[#f6f1e7] mobile:flex mobile:h-11 mobile:w-11 mobile:shrink-0 mobile:items-center mobile:justify-center">
                   <Send className="h-4 w-4" />
                 </button>
               </div>
@@ -585,7 +601,7 @@ export function ChatPanel({ agentId }: { agentId: string }) {
                   event.target.value = "";
                 }}
               />
-              <button type="button" aria-label="Joindre des fichiers" title="Joindre des fichiers (25 Mo max)" onClick={() => picker.current?.click()} className="rounded-full p-2 hover:bg-black/5">
+              <button type="button" aria-label="Joindre des fichiers" title="Joindre des fichiers (25 Mo max)" onClick={() => picker.current?.click()} className="rounded-full p-2 hover:bg-black/5 mobile:flex mobile:h-11 mobile:w-11 mobile:shrink-0 mobile:items-center mobile:justify-center">
                 <Paperclip className="h-5 w-5" />
               </button>
               <textarea
@@ -596,28 +612,37 @@ export function ChatPanel({ agentId }: { agentId: string }) {
                 aria-label="Message"
                 placeholder="Écrire un message…"
                 onChange={(event) => setText(event.target.value)}
+                onFocus={() => {
+                  if (!touch) return;
+                  atBottom.current = true;
+                  stick();
+                }}
                 onKeyDown={(event) => {
-                  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                  if (touch || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
                   event.preventDefault();
                   submit();
                 }}
-                className="min-h-9 min-w-0 flex-1 resize-none rounded-2xl border border-black/15 bg-white px-3 py-1.5 text-sm outline-none focus:border-[#d6a23e]"
+                className="min-h-9 mobile:min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-black/15 bg-white px-3 py-1.5 text-sm outline-none focus:border-[#d6a23e]"
               />
               <button
                 type="button"
                 aria-label="Enregistrer une note vocale"
                 title="Note vocale"
                 onClick={() => void recorder.start()}
-                className="rounded-full p-2 hover:bg-black/5"
+                className="rounded-full p-2 hover:bg-black/5 mobile:flex mobile:h-11 mobile:w-11 mobile:shrink-0 mobile:items-center mobile:justify-center"
               >
                 <Mic className="h-5 w-5" />
               </button>
               <button
                 type="submit"
                 aria-label="Envoyer"
-                title="Envoyer (Entrée)"
+                title={touch ? undefined : "Envoyer (Entrée)"}
+                // Sending must not close the keyboard.
+                onMouseDown={(event) => {
+                  if (touch) event.preventDefault();
+                }}
                 disabled={!text.trim() && files.length === 0}
-                className="rounded-full bg-[#2a2118] p-2 text-[#f6f1e7] disabled:opacity-35"
+                className="rounded-full bg-[#2a2118] p-2 text-[#f6f1e7] disabled:opacity-35 mobile:flex mobile:h-11 mobile:w-11 mobile:shrink-0 mobile:items-center mobile:justify-center"
               >
                 <Send className="h-5 w-5" />
               </button>
@@ -637,15 +662,23 @@ export function ChatPanel({ agentId }: { agentId: string }) {
           role="dialog"
           aria-label={zoom.name}
           onClick={() => setZoom(null)}
-          className="pointer-events-auto fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 bg-black/85 p-6"
+          className="pointer-events-auto fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 bg-black/85 p-6 mobile:px-2 mobile:pb-[calc(env(safe-area-inset-bottom,0px)+12px)] mobile:pt-[calc(env(safe-area-inset-top,0px)+60px)]"
         >
+          <button
+            type="button"
+            aria-label="Fermer"
+            onClick={() => setZoom(null)}
+            className="absolute right-[max(8px,env(safe-area-inset-right))] top-[calc(env(safe-area-inset-top,0px)+8px)] hidden h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white mobile:flex"
+          >
+            <X className="h-6 w-6" />
+          </button>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={zoom.url} alt={zoom.name} className="max-h-[85vh] max-w-full object-contain" />
+          <img src={zoom.url} alt={zoom.name} className="max-h-[85vh] max-w-full object-contain mobile:max-h-full mobile:min-h-0 mobile:w-full" />
           <div className="flex gap-4 text-sm text-white" onClick={(event) => event.stopPropagation()}>
-            <a href={zoom.url.startsWith("/api/") ? `${zoom.url}?download=1` : zoom.url} download={zoom.name} className="underline">
+            <a href={zoom.url.startsWith("/api/") ? `${zoom.url}?download=1` : zoom.url} download={zoom.name} className="underline mobile:flex mobile:min-h-11 mobile:items-center mobile:rounded-full mobile:bg-white/15 mobile:px-5 mobile:no-underline">
               Télécharger
             </a>
-            <button type="button" autoFocus onClick={() => setZoom(null)} className="underline">
+            <button type="button" autoFocus onClick={() => setZoom(null)} className="underline mobile:hidden">
               Fermer
             </button>
           </div>

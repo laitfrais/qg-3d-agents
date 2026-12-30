@@ -3,15 +3,30 @@
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { Activity, Pause, Play, Users } from "lucide-react";
+import {
+  Activity,
+  Bot,
+  Crosshair,
+  FlaskConical,
+  FolderCheck,
+  Gauge,
+  Pause,
+  Play,
+  Search,
+  Users,
+} from "lucide-react";
 import { ZONE_LABELS } from "@/lib/building-plan";
 import type { CameraMode } from "@/lib/store";
 import { getContact, getMeeting } from "@/lib/office-sim";
 import { AgentAvatar } from "./AgentAvatar";
+import { MenuItem, MobileNav, MobileSheet, MobileTopBar } from "./MobileHud";
+import { Joystick } from "./Joystick";
 import { InboxBoard, useInboxCards } from "./InboxBoard";
 import { agentDisplayName, isStale } from "@/lib/display";
 import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus } from "@/lib/status";
 import { useQgStore } from "@/lib/store";
+import { useIsMobile, useIsTouch } from "@/lib/use-mobile";
+import { useVisualViewport } from "@/lib/use-visual-viewport";
 import type { DisplayStatus } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -75,9 +90,44 @@ export function QgHud() {
   const inboxOpen = useQgStore((state) => state.inboxOpen);
   const setInboxOpen = useQgStore((state) => state.setInboxOpen);
   const inbox = useInboxCards();
+  const mobile = useIsMobile();
+  useVisualViewport();
+  const touch = useIsTouch();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [waitingOpen, setWaitingOpen] = useState(false);
+  const selectScreen = useQgStore((state) => state.selectScreen);
   // Always in front of Léo at the desk; side panels on the right take its place.
   const atDesk = cameraMode === "desk";
-  const boardShown = (atDesk || inboxOpen) && !selected && !teamOpen && !activityOpen && !(demoOpen && demoMode);
+  // On a phone the board would hide the whole scene: it only opens on demand.
+  const boardShown = (mobile ? inboxOpen : atDesk || inboxOpen) && !selected && !teamOpen && !activityOpen && !(demoOpen && demoMode);
+
+  const deskPanel = useQgStore((state) => state.deskPanel);
+  const sheetOpen =
+    boardShown || menuOpen || waitingOpen || teamOpen || activityOpen || (demoOpen && demoMode) || Boolean(selected) || deskPanel !== null;
+
+  /** A phone shows one sheet at a time. */
+  function closeSheets() {
+    setMenuOpen(false);
+    setWaitingOpen(false);
+    setTeamOpen(false);
+    setActivityOpen(false);
+    setDemoOpen(false);
+    setInboxOpen(false);
+    openDesk(null);
+    selectScreen(null);
+    selectAgent(null);
+  }
+
+  function goTo(mode: CameraMode) {
+    selectAgent(null);
+    setCameraMode(mode);
+    setFocusZone(mode === "desk" ? "leo" : null);
+  }
+
+  function chooseAgent(id: string) {
+    if (mobile) closeSheets();
+    selectAgent(id);
+  }
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -189,9 +239,96 @@ export function QgHud() {
   const contact = getContact();
   void bannerTick;
 
+  const statusLabel = demoMode ? "Démo" : loadError ? "Hors ligne" : "En direct";
+
+  const waitingList = waiting.map((agent) => (
+    <button key={agent.id} className="block w-full rounded-xl px-2 py-1.5 text-left text-xs hover:bg-black/5 mobile:min-h-11" onClick={() => chooseAgent(agent.id)}>
+      <div className="flex items-center gap-2 font-medium">
+        <AgentAvatar agent={agent} size={22} />
+        {agentDisplayName(agent)}
+      </div>
+      <div className="mt-0.5 text-[#9a6700]">{states[agent.id]?.question || states[agent.id]?.summary}</div>
+    </button>
+  ));
+
+  const teamList = (
+    <>
+            {agents.map((agent) => {
+              const live = states[agent.id];
+              const status = live ? effectiveLiveStatus(live.status, live.observedAt, now) : "absent";
+              const stale = !demoMode && isStale(live?.observedAt, staleHours, now);
+              return (
+                <button key={agent.id} onClick={() => chooseAgent(agent.id)} className={`mb-1 block w-full rounded-xl px-2 py-1.5 text-left text-xs mobile:min-h-11 ${selected === agent.id ? "bg-black/10" : "hover:bg-black/5"}`}>
+                  <div className="flex items-center gap-2">
+                    <AgentAvatar agent={agent} size={22} />
+                    <span>{agentDisplayName(agent)}</span>
+                  </div>
+                  <div style={{ color: STATUS_COLOR[status] }}>{stale ? "Silencieux" : STATUS_LABEL[status]}{unread[agent.id] ? ` · ${unread[agent.id]}` : ""}</div>
+                </button>
+              );
+            })}
+            <div className="mt-1 border-t border-black/10 pt-1">
+              {Object.entries(ZONE_LABELS).map(([id, label]) => (
+                <button
+                  key={id}
+                  className="block w-full rounded-lg px-2 py-1 text-left text-xs hover:bg-black/5 mobile:min-h-11"
+                  onClick={() => {
+                    if (mobile) closeSheets();
+                    setCameraMode("openspace");
+                    setFocusZone(id);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+    </>
+  );
+
+  const activityEmpty =
+    events.length === 0 && voiceEvents.length === 0 ? <p className="text-xs text-[#6b5b4b]">Aucun événement pour le moment.</p> : null;
+
+  const activityList = (
+              <div className="space-y-1 pr-2">
+                {[...voiceEvents, ...events].slice(0, 12).map((event) => {
+                  const agent = agents.find((item) => item.id === event.agentId);
+                  return (
+                    <button key={event.id} className="block w-full rounded-lg px-2 py-1.5 text-left text-xs hover:bg-black/5 mobile:min-h-11" onClick={() => event.agentId && chooseAgent(event.agentId)}>
+                      <div className="font-medium">{agent ? agentDisplayName(agent) : "QG"}</div>
+                      <div className="text-[#6b5b4b]">{event.summary || event.kind}{event.kind === "voice" ? ` · ${event.status}` : ""}</div>
+                    </button>
+                  );
+                })}
+              </div>
+  );
+
   return (
     <TooltipProvider>
       <div className="pointer-events-none absolute inset-0 z-10 text-[#e8eef8]">
+        {mobile ? (
+          <MobileTopBar
+            status={statusLabel}
+            online={!demoMode && !loadError}
+            inboxCount={inbox.cards.length}
+            inboxActive={boardShown}
+            decideCount={waiting.length}
+            menuOpen={menuOpen}
+            onInbox={() => {
+              const open = !boardShown;
+              closeSheets();
+              setInboxOpen(open);
+            }}
+            onDecide={() => {
+              closeSheets();
+              openDesk("reply");
+            }}
+            onMenu={() => {
+              const open = !menuOpen;
+              closeSheets();
+              setMenuOpen(open);
+            }}
+          />
+        ) : (
         <motion.div
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
@@ -202,7 +339,7 @@ export function QgHud() {
             <div className="flex items-center gap-2 rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-[#2a2118] shadow-sm backdrop-blur-md">
               <span className="text-sm font-semibold">QG 3D</span>
               <span className={`h-2 w-2 rounded-full ${demoMode || loadError ? "bg-[#d97706]" : "bg-[#16a34a]"}`} />
-              <span className="text-[11px]">{demoMode ? "Démo" : loadError ? "Hors ligne" : "En direct"}</span>
+              <span className="text-[11px]">{statusLabel}</span>
             </div>
             <button
               className={`rounded-full border px-3 py-1.5 text-xs shadow-sm backdrop-blur-md ${inbox.cards.length > 0 ? "border-[#b45309] bg-[#fde68a] font-semibold text-[#5c2d0c]" : "border-white/40 bg-[#f6f1e7]/88 text-[#2a2118]"}`}
@@ -257,7 +394,7 @@ export function QgHud() {
               {paused ? "Reprendre" : "Pause"}
             </button>
             <button className="rounded-full border border-white/40 bg-[#2a2118]/80 px-3 py-1.5 text-xs text-[#f6f1e7] shadow-sm backdrop-blur-md" onClick={() => setQualityLow(!qualityLow)}>
-              {fps || "--"} fps · {qualityLow ? "Léger" : "Normal"}
+              {fps || "--"} fps · {qualityLow ? "Léger" : touch ? "Mobile" : "Normal"}
             </button>
             {demoMode ? (
               <button className="rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => setDemoOpen(!demoOpen)}>
@@ -266,117 +403,150 @@ export function QgHud() {
             ) : null}
           </div>
         </motion.div>
+        )}
+        {/* Desktop: every banner keeps its own spot. Phone: they stack under the top bar. */}
+        <div className={`contents mobile:pointer-events-none mobile:absolute mobile:inset-x-2 mobile:top-[var(--qg-top)] mobile:z-20 mobile:flex mobile:flex-col mobile:items-start mobile:gap-1.5 ${sheetOpen ? "mobile:invisible" : ""}`}>
         {demoMode ? (
-          <div className="pointer-events-none absolute left-3 top-16 rounded-full bg-[#2a2118]/70 px-3 py-1 text-[11px] text-[#f6e7c1] backdrop-blur-md">
+          <div className="pointer-events-none absolute left-3 top-16 rounded-full bg-[#2a2118]/70 px-3 py-1 text-[11px] text-[#f6e7c1] backdrop-blur-md mobile:static">
             Mode démo · exemples locaux
           </div>
         ) : null}
         {loadError ? (
-          <div className="pointer-events-none absolute left-3 top-16 rounded-full bg-[#7f1d1d]/80 px-3 py-1 text-[11px] text-white">
+          <div className="pointer-events-none absolute left-3 top-16 rounded-full bg-[#7f1d1d]/80 px-3 py-1 text-[11px] text-white mobile:static">
             Lecture des statuts impossible
           </div>
         ) : null}
 
         {meeting.active ? (
-          <Card className="pointer-events-auto absolute left-1/2 top-24 -translate-x-1/2 border-[#7c3aed]/40 px-4 py-2 text-sm">
+          <Card className="pointer-events-auto absolute left-1/2 top-24 -translate-x-1/2 border-[#7c3aed]/40 px-4 py-2 text-sm mobile:static mobile:w-full mobile:translate-x-0">
             Réunion générale · {meeting.reason} · {Math.max(0, Math.ceil((meeting.endsAt - now) / 1000))} s
           </Card>
         ) : null}
         {contact?.active ? (
-          <Card className="pointer-events-auto absolute left-1/2 top-36 -translate-x-1/2 border-[#818cf8]/40 px-4 py-2 text-sm">
+          <Card className="pointer-events-auto absolute left-1/2 top-36 -translate-x-1/2 border-[#818cf8]/40 px-4 py-2 text-sm mobile:static mobile:w-full mobile:translate-x-0">
             Contact · {contact.summary || "Échange entre agents"} · {Math.max(0, Math.ceil((contact.endsAt - now) / 1000))} s
           </Card>
         ) : null}
 
-        {waiting.length > 0 ? (
-          <div data-label-avoid className="pointer-events-auto absolute left-3 top-16 w-64 rounded-2xl border border-white/30 bg-[#f6f1e7]/88 p-2 text-[#2a2118] shadow-sm backdrop-blur-md">
-            {waiting.map((agent) => (
-              <button key={agent.id} className="block w-full rounded-xl px-2 py-1.5 text-left text-xs hover:bg-black/5" onClick={() => selectAgent(agent.id)}>
-                <div className="flex items-center gap-2 font-medium">
-                  <AgentAvatar agent={agent} size={22} />
-                  {agentDisplayName(agent)}
-                </div>
-                <div className="mt-0.5 text-[#9a6700]">{states[agent.id]?.question || states[agent.id]?.summary}</div>
-              </button>
-            ))}
-          </div>
-        ) : null}
-
-        {teamOpen ? (
-          <div className="pointer-events-auto absolute right-3 top-16 max-h-[60vh] w-64 overflow-y-auto rounded-2xl border border-white/30 bg-[#f6f1e7]/92 p-2 text-[#2a2118] shadow-sm backdrop-blur-md">
-            {agents.map((agent) => {
-              const live = states[agent.id];
-              const status = live ? effectiveLiveStatus(live.status, live.observedAt, now) : "absent";
-              const stale = !demoMode && isStale(live?.observedAt, staleHours, now);
-              return (
-                <button key={agent.id} onClick={() => selectAgent(agent.id)} className={`mb-1 block w-full rounded-xl px-2 py-1.5 text-left text-xs ${selected === agent.id ? "bg-black/10" : "hover:bg-black/5"}`}>
-                  <div className="flex items-center gap-2">
-                    <AgentAvatar agent={agent} size={22} />
-                    <span>{agentDisplayName(agent)}</span>
-                  </div>
-                  <div style={{ color: STATUS_COLOR[status] }}>{stale ? "Silencieux" : STATUS_LABEL[status]}{unread[agent.id] ? ` · ${unread[agent.id]}` : ""}</div>
-                </button>
-              );
-            })}
-            <div className="mt-1 border-t border-black/10 pt-1">
-              {Object.entries(ZONE_LABELS).map(([id, label]) => (
-                <button
-                  key={id}
-                  className="block w-full rounded-lg px-2 py-1 text-left text-xs hover:bg-black/5"
-                  onClick={() => {
-                    setCameraMode("openspace");
-                    setFocusZone(id);
-                  }}
-                >
-                  {label}
-                </button>
+        {mobile && waiting.length > 0 ? (
+          <button
+            type="button"
+            data-label-avoid
+            className="pointer-events-auto flex min-h-11 items-center gap-2 rounded-full border border-white/40 bg-[#f6f1e7]/92 py-1 pl-1.5 pr-3 text-[#2a2118] shadow-sm backdrop-blur-md"
+            onClick={() => {
+              closeSheets();
+              setWaitingOpen(true);
+            }}
+          >
+            <span className="flex -space-x-2">
+              {waiting.slice(0, 3).map((agent) => (
+                <AgentAvatar key={agent.id} agent={agent} size={28} />
               ))}
-            </div>
+            </span>
+            <span className="text-xs font-medium">
+              {waiting.length > 1 ? `${waiting.length} agents attendent` : `${agentDisplayName(waiting[0])} attend`} ›
+            </span>
+          </button>
+        ) : null}
+        </div>
+
+        {!mobile && waiting.length > 0 ? (
+          <div data-label-avoid className="pointer-events-auto absolute left-3 top-16 w-64 rounded-2xl border border-white/30 bg-[#f6f1e7]/88 p-2 text-[#2a2118] shadow-sm backdrop-blur-md">
+            {waitingList}
           </div>
         ) : null}
 
-        {activityOpen ? (
+        {mobile && waitingOpen && waiting.length > 0 ? (
+          <MobileSheet title="Agents qui attendent" onClose={() => setWaitingOpen(false)}>
+            {waitingList}
+          </MobileSheet>
+        ) : null}
+
+        {teamOpen && mobile ? (
+          <MobileSheet title="Équipe" onClose={() => setTeamOpen(false)}>
+            {teamList}
+          </MobileSheet>
+        ) : null}
+        {teamOpen && !mobile ? (
+          <div className="pointer-events-auto absolute right-3 top-16 max-h-[60vh] w-64 overflow-y-auto rounded-2xl border border-white/30 bg-[#f6f1e7]/92 p-2 text-[#2a2118] shadow-sm backdrop-blur-md">
+            {teamList}
+          </div>
+        ) : null}
+
+        {activityOpen && mobile ? (
+          <MobileSheet title="Activité" onClose={() => setActivityOpen(false)}>
+            {activityEmpty}
+            {activityList}
+          </MobileSheet>
+        ) : null}
+        {activityOpen && !mobile ? (
           <div className="pointer-events-auto absolute right-3 top-16 w-72 rounded-2xl border border-white/30 bg-[#f6f1e7]/92 p-3 text-[#2a2118] shadow-sm backdrop-blur-md">
             <div className="mb-2 text-sm font-medium">Activité</div>
-            {events.length === 0 && voiceEvents.length === 0 ? <p className="text-xs text-[#6b5b4b]">Aucun événement pour le moment.</p> : null}
+            {activityEmpty}
             <ScrollArea className="h-56">
-              <div className="space-y-1 pr-2">
-                {[...voiceEvents, ...events].slice(0, 12).map((event) => {
-                  const agent = agents.find((item) => item.id === event.agentId);
-                  return (
-                    <button key={event.id} className="block w-full rounded-lg px-2 py-1.5 text-left text-xs hover:bg-black/5" onClick={() => event.agentId && selectAgent(event.agentId)}>
-                      <div className="font-medium">{agent ? agentDisplayName(agent) : "QG"}</div>
-                      <div className="text-[#6b5b4b]">{event.summary || event.kind}{event.kind === "voice" ? ` · ${event.status}` : ""}</div>
-                    </button>
-                  );
-                })}
-              </div>
+              {activityList}
             </ScrollArea>
           </div>
         ) : null}
 
-        {boardShown ? <InboxBoard onClose={atDesk ? undefined : () => setInboxOpen(false)} /> : null}
+        {boardShown ? <InboxBoard onClose={atDesk && !mobile ? undefined : () => setInboxOpen(false)} /> : null}
 
-        {demoOpen && demoMode ? <DemoPanel /> : null}
+        {demoOpen && demoMode && !mobile ? <DemoPanel /> : null}
+        {demoOpen && demoMode && mobile ? (
+          <MobileSheet title="Mode démo local" dark onClose={() => setDemoOpen(false)}>
+            <DemoPanel embedded />
+          </MobileSheet>
+        ) : null}
 
-        <div data-label-avoid className="pointer-events-auto absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/40 bg-[#f6f1e7]/92 p-1 text-[#2a2118] shadow-sm backdrop-blur-md">
-          {PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              className={`rounded-full px-3 py-1.5 text-xs ${cameraMode === preset.id ? "bg-[#2a2118] text-[#f6f1e7]" : "hover:bg-black/5"}`}
-              onClick={() => {
-                selectAgent(null);
-                setCameraMode(preset.id);
-                setFocusZone(preset.id === "desk" ? "leo" : null);
-              }}
-            >
-              {preset.key} {preset.label}
-            </button>
-          ))}
-        </div>
+        {menuOpen && mobile ? (
+          <MobileSheet title="Menu" onClose={() => setMenuOpen(false)}>
+            <p className="mb-2 px-1 text-xs text-[#6b5b4b]">
+              {statusLabel} · En cours {counts.working} · {agents.length - counts.absent}/{agents.length} agents
+            </p>
+            <div className="grid grid-cols-2 gap-2 landscape:grid-cols-3">
+              <MenuItem icon={FolderCheck} label={`Dossiers · ${pendingFiles}`} onClick={() => { closeSheets(); openDesk("validations"); }} />
+              <MenuItem icon={Bot} label="Grok Bot" onClick={() => { closeSheets(); openDesk("grok"); }} />
+              <MenuItem icon={Users} label="Équipe" onClick={() => { closeSheets(); setTeamOpen(true); }} />
+              <MenuItem icon={Activity} label="Activité" onClick={() => { closeSheets(); setActivityOpen(true); }} />
+              <MenuItem icon={Crosshair} label="Recentrer" onClick={() => { closeSheets(); goTo("desk"); }} />
+              <MenuItem icon={paused ? Play : Pause} label={paused ? "Reprendre" : "Pause"} onClick={() => setPaused(!paused)} />
+              <MenuItem icon={Gauge} label={`${qualityLow ? "Léger" : "Mobile"} · ${fps || "--"} fps`} onClick={() => setQualityLow(!qualityLow)} />
+              {demoMode ? <MenuItem icon={FlaskConical} label="Démo" onClick={() => { closeSheets(); setDemoOpen(true); }} /> : null}
+              <MenuItem icon={Search} label="Palette de commandes" onClick={() => { closeSheets(); setPaletteOpen(true); }} />
+            </div>
+          </MobileSheet>
+        ) : null}
+
+        {mobile ? (
+          <MobileNav
+            mode={cameraMode}
+            teamOpen={teamOpen}
+            onMode={(mode) => {
+              closeSheets();
+              goTo(mode);
+            }}
+            onTeam={() => {
+              const open = !teamOpen;
+              closeSheets();
+              setTeamOpen(open);
+            }}
+          />
+        ) : (
+          <div data-label-avoid className="pointer-events-auto absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/40 bg-[#f6f1e7]/92 p-1 text-[#2a2118] shadow-sm backdrop-blur-md">
+            {PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                className={`rounded-full px-3 py-1.5 text-xs touch:min-h-11 ${cameraMode === preset.id ? "bg-[#2a2118] text-[#f6f1e7]" : "hover:bg-black/5"}`}
+                onClick={() => goTo(preset.id)}
+              >
+                {touch ? preset.label : `${preset.key} ${preset.label}`}
+              </button>
+            ))}
+          </div>
+        )}
 
         <Dialog open={paletteOpen} onOpenChange={setPaletteOpen}>
-          <DialogContent className="p-0">
+          <DialogContent className="p-0 mobile:bottom-auto mobile:top-[var(--qg-top)] mobile:rounded-3xl mobile:pt-2">
             <DialogTitle className="sr-only">Palette de commandes</DialogTitle>
             <CommandRoot>
               <CommandInput placeholder="Aller à un agent ou une pièce…" />
@@ -419,10 +589,11 @@ export function QgHud() {
         {selected ? <AgentDrawer /> : null}
         <DeskPanel />
         <KpiModal />
+        {cameraMode === "fpv" && touch && !sheetOpen ? <Joystick /> : null}
         <VoiceHud />
         <VoiceReplies />
-        {cameraMode === "fpv" ? (
-          <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-lg border border-white/30 bg-[#f6f1e7]/90 px-3 py-1 text-xs text-[#2a2118] backdrop-blur-md">
+        {cameraMode === "fpv" && !touch ? (
+          <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-lg border border-white/30 bg-[#f6f1e7]/90 px-3 py-1 text-xs text-[#2a2118] backdrop-blur-md mobile:bottom-[calc(var(--qg-nav)+64px)] mobile:w-max mobile:max-w-[calc(100%-1rem)]">
             {walkNearbyId
               ? `${agents.find((agent) => agent.id === walkNearbyId)?.name ?? "Agent"} · E ou clic pour parler`
               : "Flèches ou ZQSD / WASD · Maj pour courir · glisser pour regarder · Échap pour le bureau"}
@@ -433,7 +604,7 @@ export function QgHud() {
   );
 }
 
-function DemoPanel() {
+function DemoPanel({ embedded = false }: { embedded?: boolean }) {
   const agents = useQgStore((state) => state.agents);
   const setAgentStatus = useQgStore((state) => state.setAgentStatus);
   const triggerContact = useQgStore((state) => state.triggerContact);
@@ -443,13 +614,17 @@ function DemoPanel() {
   const [agentId, setAgentId] = useState(agents[0]?.id ?? "");
 
   return (
-    <Card className="pointer-events-auto absolute right-3 top-36 w-72 p-3 text-sm">
-      <div className="mb-2 font-medium">Mode démo local</div>
+    <Card
+      className={
+        embedded ? "border-0 bg-transparent p-1 text-sm shadow-none" : "pointer-events-auto absolute right-3 top-36 w-72 p-3 text-sm"
+      }
+    >
+      {embedded ? null : <div className="mb-2 font-medium">Mode démo local</div>}
       <p className="mb-2 text-xs text-[#93a4bd]">Aucune écriture réseau. Les changements restent dans cet onglet.</p>
       <select
         value={agentId}
         onChange={(event) => setAgentId(event.target.value)}
-        className="mb-2 w-full rounded-lg border border-white/12 bg-black/30 px-2 py-1 text-xs"
+        className="mb-2 w-full rounded-lg border border-white/12 bg-black/30 px-2 py-1 text-xs mobile:min-h-11"
       >
         {agents.map((agent) => (
           <option key={agent.id} value={agent.id}>

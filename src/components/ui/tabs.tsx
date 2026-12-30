@@ -11,7 +11,7 @@ export function Tabs({ className, ...props }: ComponentProps<typeof TabsPrimitiv
 export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
   return (
     <TabsPrimitive.List
-      className={cn("inline-flex h-9 items-center gap-1 rounded-lg bg-white/6 p-1", className)}
+      className={cn("inline-flex h-9 items-center gap-1 rounded-lg bg-white/6 p-1 mobile:h-auto", className)}
       {...props}
     />
   );
@@ -21,7 +21,7 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "rounded-md px-2.5 py-1 text-xs text-[#93a4bd] data-[state=active]:bg-[#7c3aed] data-[state=active]:text-white",
+        "rounded-md px-2.5 py-1 text-xs text-[#93a4bd] data-[state=active]:bg-[#7c3aed] data-[state=active]:text-white mobile:min-h-11 mobile:px-4",
         className,
       )}
       {...props}
