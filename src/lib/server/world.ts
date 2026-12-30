@@ -4,7 +4,10 @@ import { mapInboxRow, type InboxItem } from "@/lib/inbox";
 import { SEED_INBOX } from "@/lib/seed-inbox";
 import { safeAvatarUrl } from "@/lib/ingest-validate";
 import { SEED_LEO_MESSAGES, SEED_VALIDATIONS } from "@/lib/seed-office";
+import { SEED_TEAM } from "@/lib/seed-team";
 import { SEED_WORLD } from "@/lib/seed-world";
+import { readTeamFixture } from "@/lib/server/team-fixture";
+import { mapTeamRows } from "@/lib/team";
 import { normalizeStatus } from "@/lib/status";
 import { ZONE_IDS } from "@/lib/types";
 import type {
@@ -13,6 +16,7 @@ import type {
   AgentStateRecord,
   ChatMessage,
   LeoMessage,
+  TeamMember,
   ValidationItem,
   ZoneId,
 } from "@/lib/types";
@@ -29,6 +33,7 @@ export type WorldSnapshot = {
   leoMessages: LeoMessage[];
   inbox: InboxItem[];
   liveData: Record<string, Record<string, unknown>>;
+  teamMembers?: TeamMember[];
 };
 
 const ZONES = new Set<string>(ZONE_IDS);
@@ -86,6 +91,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
       leoMessages: SEED_LEO_MESSAGES,
       inbox: SEED_INBOX,
       liveData: SEED_WORLD.liveData,
+      teamMembers: (await readTeamFixture()) ?? SEED_TEAM,
     };
   }
 
@@ -94,7 +100,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
   const worldId = await resolveWorldId(supabase);
   if (!worldId) return { error: "monde_introuvable" };
 
-  const [agentsRes, statesRes, messagesRes, eventsRes, validationsRes, leoRes, liveRes, inboxRes, sentRes] = await Promise.all([
+  const [agentsRes, statesRes, messagesRes, eventsRes, validationsRes, leoRes, liveRes, inboxRes, sentRes, teamRes] = await Promise.all([
     supabase.from("agents").select("id, external_id, provider, name, role_label, short_role, avatar_url, zone_id, desk_slot").eq("world_id", worldId).eq("active", true),
     supabase.from("agent_state").select("*").eq("world_id", worldId),
     supabase.from("agent_messages").select("*").eq("world_id", worldId).order("created_at", { ascending: false }).limit(400),
@@ -105,6 +111,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     supabase.from("inbox_items").select("*").eq("world_id", worldId).neq("status", "answered").order("received_at", { ascending: true }).limit(500),
     // Réponses parties depuis 24 h. En erreur tant que la migration n'est pas appliquée.
     supabase.from("inbox_items").select("*").eq("world_id", worldId).eq("reply_status", "sent").gte("reply_sent_at", new Date(Date.now() - 86_400_000).toISOString()).order("reply_sent_at", { ascending: false }).limit(20),
+    supabase.from("team_members").select("handle, first_name, project, room_id, role, skin_url, skin_model, current_work, notion_url, absent, sort_order").eq("world_id", worldId).order("sort_order").order("handle"),
   ]);
 
   if (agentsRes.error || statesRes.error) return { error: "lecture_impossible" };
@@ -179,6 +186,9 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     ? []
     : [...(inboxRes.data ?? []), ...(sentRes.data ?? [])].map((row) => mapInboxRow(row as Record<string, unknown>));
 
+  // Same as the inbox: no table yet means no team.
+  const teamMembers: TeamMember[] = (await readTeamFixture()) ?? (teamRes.error ? [] : mapTeamRows(teamRes.data));
+
   const liveData: Record<string, Record<string, unknown>> = {};
   for (const row of liveRes.data ?? []) {
     liveData[String(row.key)] = (row.payload ?? {}) as Record<string, unknown>;
@@ -195,5 +205,6 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     leoMessages,
     inbox,
     liveData,
+    teamMembers,
   };
 }

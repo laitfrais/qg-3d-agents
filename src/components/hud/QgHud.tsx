@@ -10,6 +10,7 @@ import {
   FlaskConical,
   FolderCheck,
   Gauge,
+  MessageCircle,
   Pause,
   Play,
   Search,
@@ -22,6 +23,7 @@ import { AgentAvatar } from "./AgentAvatar";
 import { MenuItem, MobileNav, MobileSheet, MobileTopBar } from "./MobileHud";
 import { Joystick } from "./Joystick";
 import { InboxBoard, useInboxCards } from "./InboxBoard";
+import { TeamList, TeamPanel } from "./TeamPanel";
 import { agentDisplayName, isStale } from "@/lib/display";
 import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus } from "@/lib/status";
 import { useQgStore } from "@/lib/store";
@@ -47,6 +49,8 @@ const DeskPanel = dynamic(() => import("./DeskPanel").then((mod) => mod.DeskPane
 const KpiModal = dynamic(() => import("./KpiModal").then((mod) => mod.KpiModal), { ssr: false });
 const VoiceHud = dynamic(() => import("./VoiceHud").then((mod) => mod.VoiceHud), { ssr: false });
 const VoiceReplies = dynamic(() => import("./VoiceHud").then((mod) => mod.VoiceReplies), { ssr: false });
+
+type TeamTab = "agents" | "recube";
 
 const PRESETS: Array<{ id: CameraMode; key: string; label: string }> = [
   { id: "desk", key: "1", label: "Bureau" },
@@ -87,6 +91,11 @@ export function QgHud() {
   const [fps, setFps] = useState(0);
   const [teamOpen, setTeamOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [crewOpen, setCrewOpen] = useState(false);
+  const [teamTab, setTeamTab] = useState<TeamTab>("agents");
+  const teamMembers = useQgStore((state) => state.teamMembers);
+  const headcount = new Set(teamMembers.map((member) => member.handle)).size;
+  const someoneAbsent = teamMembers.some((member) => member.absent);
   const inboxOpen = useQgStore((state) => state.inboxOpen);
   const setInboxOpen = useQgStore((state) => state.setInboxOpen);
   const inbox = useInboxCards();
@@ -99,17 +108,18 @@ export function QgHud() {
   // Always in front of Léo at the desk; side panels on the right take its place.
   const atDesk = cameraMode === "desk";
   // On a phone the board would hide the whole scene: it only opens on demand.
-  const boardShown = (mobile ? inboxOpen : atDesk || inboxOpen) && !selected && !teamOpen && !activityOpen && !(demoOpen && demoMode);
+  const boardShown = (mobile ? inboxOpen : atDesk || inboxOpen) && !selected && !teamOpen && !crewOpen && !activityOpen && !(demoOpen && demoMode);
 
   const deskPanel = useQgStore((state) => state.deskPanel);
   const sheetOpen =
-    boardShown || menuOpen || waitingOpen || teamOpen || activityOpen || (demoOpen && demoMode) || Boolean(selected) || deskPanel !== null;
+    boardShown || menuOpen || waitingOpen || teamOpen || crewOpen || activityOpen || (demoOpen && demoMode) || Boolean(selected) || deskPanel !== null;
 
   /** A phone shows one sheet at a time. */
   function closeSheets() {
     setMenuOpen(false);
     setWaitingOpen(false);
     setTeamOpen(false);
+    setCrewOpen(false);
     setActivityOpen(false);
     setDemoOpen(false);
     setInboxOpen(false);
@@ -122,6 +132,14 @@ export function QgHud() {
     selectAgent(null);
     setCameraMode(mode);
     setFocusZone(mode === "desk" ? "leo" : null);
+  }
+
+  /** The phone's single "Équipe" entry holds two lists: the AI agents and the Recube people. */
+  function openTeam(tab: TeamTab) {
+    closeSheets();
+    setTeamTab(tab);
+    if (tab === "agents") setTeamOpen(true);
+    else setCrewOpen(true);
   }
 
   function chooseAgent(id: string) {
@@ -346,6 +364,7 @@ export function QgHud() {
               onClick={() => {
                 selectAgent(null);
                 setTeamOpen(false);
+                setCrewOpen(false);
                 setActivityOpen(false);
                 setDemoOpen(false);
                 if (!atDesk) setInboxOpen(!boardShown);
@@ -371,11 +390,28 @@ export function QgHud() {
             </button>
           </div>
           <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1">
-            <button className="rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => setTeamOpen((open) => !open)}>
+            <button className="rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => { setCrewOpen(false); setTeamOpen((open) => !open); }}>
+              <Bot className="mr-1 inline h-3.5 w-3.5" />
+              Agents
+            </button>
+            <button
+              aria-expanded={crewOpen}
+              aria-label={`Équipe, ${headcount} personnes${someoneAbsent ? ", au moins une absence" : ""}`}
+              className="relative rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md"
+              onClick={() => {
+                selectAgent(null);
+                setTeamOpen(false);
+                setActivityOpen(false);
+                setDemoOpen(false);
+                setCrewOpen((open) => !open);
+              }}
+            >
               <Users className="mr-1 inline h-3.5 w-3.5" />
               Équipe
+              <span className="ml-1 rounded-full bg-[#2a2118] px-1.5 text-[10px] text-[#f6f1e7]">{headcount}</span>
+              {someoneAbsent ? <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#dc2626]" /> : null}
             </button>
-            <button className="rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => setActivityOpen((open) => !open)}>
+            <button className="rounded-full border border-white/40 bg-[#f6f1e7]/90 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => { setCrewOpen(false); setActivityOpen((open) => !open); }}>
               <Activity className="mr-1 inline h-3.5 w-3.5" />
               Activité
             </button>
@@ -462,9 +498,31 @@ export function QgHud() {
           </MobileSheet>
         ) : null}
 
-        {teamOpen && mobile ? (
-          <MobileSheet title="Équipe" onClose={() => setTeamOpen(false)}>
-            {teamList}
+        {(teamOpen || (crewOpen && !selected)) && mobile ? (
+          <MobileSheet
+            title="Équipe"
+            onClose={() => {
+              setTeamOpen(false);
+              setCrewOpen(false);
+            }}
+          >
+            <div role="group" aria-label="Choisir la liste" className="sticky top-0 z-10 mb-2 flex gap-1 bg-[#f6f1e7] pb-1">
+              {([["agents", `Agents IA · ${agents.length}`], ["recube", `Recube · ${headcount}`]] as const).map(([tab, label]) => {
+                const active = tab === "agents" ? teamOpen : !teamOpen;
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    aria-pressed={active}
+                    className={`min-h-11 flex-1 rounded-full border border-black/10 px-3 text-sm font-medium ${active ? "bg-[#2a2118] text-[#f6f1e7]" : "bg-[#fbf8f1]"}`}
+                    onClick={() => openTeam(tab)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            {teamOpen ? teamList : <TeamList onPick={closeSheets} />}
           </MobileSheet>
         ) : null}
         {teamOpen && !mobile ? (
@@ -489,6 +547,8 @@ export function QgHud() {
           </div>
         ) : null}
 
+        {crewOpen && !selected && !mobile ? <TeamPanel onClose={() => setCrewOpen(false)} /> : null}
+
         {boardShown ? <InboxBoard onClose={atDesk && !mobile ? undefined : () => setInboxOpen(false)} /> : null}
 
         {demoOpen && demoMode && !mobile ? <DemoPanel /> : null}
@@ -505,8 +565,9 @@ export function QgHud() {
             </p>
             <div className="grid grid-cols-2 gap-2 landscape:grid-cols-3">
               <MenuItem icon={FolderCheck} label={`Dossiers · ${pendingFiles}`} onClick={() => { closeSheets(); openDesk("validations"); }} />
-              <MenuItem icon={Bot} label="Grok Bot" onClick={() => { closeSheets(); openDesk("grok"); }} />
-              <MenuItem icon={Users} label="Équipe" onClick={() => { closeSheets(); setTeamOpen(true); }} />
+              <MenuItem icon={MessageCircle} label="Grok Bot" onClick={() => { closeSheets(); openDesk("grok"); }} />
+              <MenuItem icon={Bot} label="Agents IA" onClick={() => openTeam("agents")} />
+              <MenuItem icon={Users} label="Équipe Recube" onClick={() => openTeam("recube")} />
               <MenuItem icon={Activity} label="Activité" onClick={() => { closeSheets(); setActivityOpen(true); }} />
               <MenuItem icon={Crosshair} label="Recentrer" onClick={() => { closeSheets(); goTo("desk"); }} />
               <MenuItem icon={paused ? Play : Pause} label={paused ? "Reprendre" : "Pause"} onClick={() => setPaused(!paused)} />
@@ -520,15 +581,15 @@ export function QgHud() {
         {mobile ? (
           <MobileNav
             mode={cameraMode}
-            teamOpen={teamOpen}
+            teamOpen={teamOpen || crewOpen}
+            teamAlert={someoneAbsent}
             onMode={(mode) => {
               closeSheets();
               goTo(mode);
             }}
             onTeam={() => {
-              const open = !teamOpen;
-              closeSheets();
-              setTeamOpen(open);
+              if (teamOpen || crewOpen) closeSheets();
+              else openTeam(teamTab);
             }}
           />
         ) : (

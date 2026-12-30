@@ -4,7 +4,7 @@ import { refreshThreads } from "./chat-store";
 import type { InboxItem } from "./inbox";
 import { useQgStore } from "./store";
 import { normalizeStatus } from "./status";
-import type { ActivityEvent, AgentRecord, AgentStateRecord, ChatMessage, LeoMessage, ValidationItem } from "./types";
+import type { ActivityEvent, AgentRecord, AgentStateRecord, ChatMessage, LeoMessage, TeamMember, ValidationItem } from "./types";
 
 type WorldPayload = {
   demo: boolean;
@@ -17,6 +17,7 @@ type WorldPayload = {
   leoMessages: LeoMessage[];
   inbox: InboxItem[];
   liveData: Record<string, Record<string, unknown>>;
+  teamMembers?: TeamMember[];
   error?: string;
 };
 

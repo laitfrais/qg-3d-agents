@@ -153,17 +153,10 @@ export const DECOR: Furnishing[] = [
   rug("leo-rug", "leo", 3.4, { x: 0, z: -1.7, y: 0.022, tint: "#8a6236" }),
   item("speak-rug", "leo", "rug", "ruground", { width: 1.7 }, { x: 0, z: 0.5, y: 0.025, tint: "#d6b25e" }),
 
-  // Salle PalaJava: one desk facing the door, a sofa on the west wall, a huddle table.
-  seat("java-sofa", "palajava", "loungesofa", 1.6, { x: -12.3, z: -9.4, rotY: E, tint: "#9a3412" }),
-  coffeeTable("java-table", "palajava", { x: -11.25, z: -9.4, rotY: E }),
-  shelf("java-shelf", "palajava", "bookcaseopen", { x: -5.6, z: -10.9, rotY: W, tint: "#9a3412" }),
-  shelf("java-shelf-2", "palajava", "bookcaseclosed", { x: -5.6, z: -9.9, rotY: W, tint: "#9a3412" }),
-  plant("java-plant", "palajava", "plantsmall1", 0.7, { x: -12.35, z: -7.3, tint: "#ff5c00" }),
-  plant("java-plant-2", "palajava", "pottedplant", 1.1, { x: -12.3, z: -12.1 }),
-  custom("java-huddle", "palajava", "decor", "table", [0.9, 0.74, 0.9], { x: -6.7, z: -8.7 }),
-  chair("java-huddle-chair-w", "palajava", { x: -7.52, z: -8.7, rotY: E, tint: "#9a3412" }),
-  chair("java-huddle-chair-n", "palajava", { x: -6.7, z: -9.52, tint: "#9a3412" }),
-  rug("java-rug", "palajava", 2.2, { x: -9, z: -10.3, tint: "#ff5c00" }),
+  // Salle PalaJava: the team in two rows facing Thomas, plants in the corners only.
+  plant("java-plant", "palajava", "pottedplant", 1.1, { x: -12.3, z: -12.1, tint: "#ff5c00" }),
+  plant("java-plant-2", "palajava", "pottedplant", 1.1, { x: -5.7, z: -12.1 }),
+  rug("java-rug", "palajava", 5.6, { x: -9, z: -10.1, tint: "#ff5c00" }),
 
   // Salle Vilaoui: two rows of two desks, a meeting corner behind them.
   shelf("vilaoui-shelf", "vilaoui", "bookcaseopen", { x: 10.39, z: 2.1, rotY: W, tint: "#312e81" }),
@@ -175,12 +168,11 @@ export const DECOR: Furnishing[] = [
   chair("vilaoui-huddle-chair-n", "vilaoui", { x: 9.4, z: 0.38, tint: "#818cf8" }),
   rug("vilaoui-rug", "vilaoui", 3.4, { x: 8, z: -2.3, tint: "#818cf8" }),
 
-  // Salle Bedrock
-  shelf("bedrock-shelf", "bedrock", "bookcaseclosed", { x: 12.39, z: -8.6, rotY: W }),
-  plant("bedrock-plant", "bedrock", "plantsmall1", 0.7, { x: 12.35, z: -12.1, tint: "#ff5c00" }),
-  plant("bedrock-plant-2", "bedrock", "pottedplant", 0.9, { x: 5.7, z: -12.0 }),
-  rug("bedrock-rug-pb", "bedrock", 1.6, { x: 7.2, z: -10.5, tint: "#ff5c00" }),
-  rug("bedrock-rug-ng", "bedrock", 1.6, { x: 10.7, z: -10.5, tint: "#6864ff" }),
+  // Salle Bedrock: one cluster per half, the aisle from the door stays clear.
+  plant("bedrock-plant", "bedrock", "plantsmall1", 0.7, { x: 12.35, z: -7.35, tint: "#ff5c00" }),
+  plant("bedrock-plant-2", "bedrock", "pottedplant", 0.9, { x: 5.7, z: -7.35 }),
+  rug("bedrock-rug-pb", "bedrock", 3.2, { x: 7.2, z: -10.1, tint: "#ff5c00" }),
+  rug("bedrock-rug-ng", "bedrock", 3.2, { x: 10.8, z: -10.1, tint: "#6864ff" }),
 
   // Salle Détente: a lounge around one table, the sofa against the south wall.
   seat("det-sofa", "detente", "loungesofa", 1.9, { x: 9, z: 10.24, rotY: N, tint: "#4b7f74" }),

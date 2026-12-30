@@ -15,6 +15,8 @@ import { simulateInboxAgent } from "./inbox-demo";
 import { SEED_INBOX } from "./seed-inbox";
 import { SEED_LEO_MESSAGES, SEED_VALIDATIONS } from "./seed-office";
 import { SEED_WORLD } from "./seed-world";
+import { setExtraObstacles } from "./nav-grid";
+import { assignTeamSlots, teamChairBox, teamDeskBox } from "./team-slots";
 import { isInternalSignal, parseSignal, signalIsFresh } from "./signals";
 import { effectiveLiveStatus, normalizeStatus } from "./status";
 import {
@@ -37,6 +39,7 @@ import type {
   ChatMessage,
   LeoMessage,
   ScreenRecord,
+  TeamMember,
   ValidationItem,
   WorldSeed,
 } from "./types";
@@ -77,6 +80,10 @@ type QgState = {
   metricHistory: WorldSeed["metricHistory"];
   selectedAgentId: string | null;
   selectedScreenId: string | null;
+  teamMembers: TeamMember[];
+  /** `handle::project` */
+  selectedTeamMemberKey: string | null;
+  selectTeamMember: (key: string | null) => void;
   cameraMode: CameraMode;
   qualityLow: boolean;
   paused: boolean;
@@ -111,6 +118,7 @@ type QgState = {
     leoMessages: LeoMessage[];
     inbox: InboxItem[];
     liveData: WorldSeed["liveData"];
+    teamMembers?: TeamMember[];
   }) => void;
   setLoadError: (error: string | null) => void;
   ingestMessage: (message: ChatMessage, replaySignals: boolean) => void;
@@ -153,6 +161,12 @@ function loadReads(): Record<string, string> {
 
 function saveReads(reads: Record<string, string>) {
   localStorage.setItem(READ_KEY, JSON.stringify(reads));
+}
+
+/** Occupied team desks become real obstacles. */
+function placeTeamDesks(members: TeamMember[]) {
+  const used = [...assignTeamSlots(members).values()].sort((a, b) => a.id.localeCompare(b.id));
+  setExtraObstacles(used.map(teamDeskBox), used.map(teamChairBox));
 }
 
 function countUnread(messages: ChatMessage[], lastRead: string | undefined): number {
@@ -264,6 +278,10 @@ export const useQgStore = create<QgState>((set, get) => ({
   metricHistory: SEED_WORLD.metricHistory,
   selectedAgentId: null,
   selectedScreenId: null,
+  teamMembers: [],
+  selectedTeamMemberKey: null,
+  selectTeamMember: (key) =>
+    set(key ? { selectedTeamMemberKey: key, selectedAgentId: null, selectedScreenId: null } : { selectedTeamMemberKey: null }),
   cameraMode: "desk",
   qualityLow: false,
   paused: false,
@@ -330,7 +348,10 @@ export const useQgStore = create<QgState>((set, get) => ({
         if (message.kind === "grok_reply") spokenKeys[`grok:${message.id}`] = message.body;
       }
     }
+    const teamMembers = world.teamMembers ?? [];
+    placeTeamDesks(teamMembers);
     set({
+      teamMembers,
       demoMode: world.demo,
       spokenKeys,
       voicePrimed: true,
@@ -369,7 +390,10 @@ export const useQgStore = create<QgState>((set, get) => ({
       set({ loadError: null });
       return;
     }
+    placeTeamDesks([]);
     set({
+      teamMembers: [],
+      selectedTeamMemberKey: null,
       loadError: error,
       demoMode: false,
       remote: true,
@@ -385,7 +409,7 @@ export const useQgStore = create<QgState>((set, get) => ({
   },
 
   selectAgent: (id) => {
-    set({ selectedAgentId: id, selectedScreenId: null });
+    set({ selectedAgentId: id, selectedScreenId: null, selectedTeamMemberKey: null });
     if (id) get().markRead(id);
   },
   selectScreen: (id) => set({ selectedScreenId: id }),
@@ -393,7 +417,7 @@ export const useQgStore = create<QgState>((set, get) => ({
   setQualityLow: (low) => set({ qualityLow: low }),
   setPaused: (paused) => set({ paused }),
   selectValidation: (id) => set({ selectedValidationId: id }),
-  setFocusZone: (zone) => set({ focusZone: zone }),
+  setFocusZone: (zone) => set({ focusZone: zone, selectedTeamMemberKey: null }),
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   setActionsOpen: (open) => set({ actionsOpen: open }),
   setDemoOpen: (open) => set({ demoOpen: open }),

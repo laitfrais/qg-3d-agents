@@ -64,6 +64,16 @@ export async function GET(request: Request) {
         )
         .subscribe();
 
+      // Same for the team: its table comes with its own migration.
+      const teamChannel = supabase
+        .channel(`qg-server-team-${worldId}`)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "team_members", filter: `world_id=eq.${worldId}` },
+          () => send("refresh", { reason: "team" }),
+        )
+        .subscribe();
+
       // Canal à part, comme ci-dessus : la table n'existe qu'après la migration chat.
       const chatChannel = supabase
         .channel(`qg-server-chat-${worldId}`)
@@ -82,6 +92,7 @@ export async function GET(request: Request) {
         void supabase.removeChannel(channel);
         void supabase.removeChannel(inboxChannel);
         void supabase.removeChannel(chatChannel);
+        void supabase.removeChannel(teamChannel);
         try {
           controller.close();
         } catch {

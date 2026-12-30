@@ -29,9 +29,27 @@ function blockedBy(x: number, z: number, boxes: Aabb[], margin: number): boolean
   return boxes.some((box) => pointInAabb(x, z, box, margin));
 }
 
+let extraDesks: Aabb[] = [];
+let extraSolids: Aabb[] = [];
+let extraKey = "";
+
+/** Furniture that depends on the data (team desks): desks block agents, desks and chairs the walk mode. */
+export function setExtraObstacles(desks: Aabb[], chairs: Aabb[] = []): void {
+  const key = [...desks, ...chairs].map((box) => box.id).join();
+  if (key === extraKey) return;
+  extraKey = key;
+  extraDesks = desks;
+  extraSolids = [...desks, ...chairs];
+  cached = null;
+}
+
+export function getExtraSolids(): Aabb[] {
+  return extraSolids;
+}
+
 export function buildNavGrid(): NavGrid {
   const blocked = new Uint8Array(NAV.cols * NAV.rows);
-  const obstacles = [...WALL_BOXES, ...FURNITURE_OBSTACLES];
+  const obstacles = [...WALL_BOXES, ...FURNITURE_OBSTACLES, ...extraDesks];
   for (let row = 0; row < NAV.rows; row += 1) {
     for (let col = 0; col < NAV.cols; col += 1) {
       const { x, z } = cellCenter(col, row);

@@ -13,6 +13,7 @@ import { Agents } from "./Agents";
 import { Building } from "./Building";
 import { CameraRig } from "./Cameras";
 import { DayNight } from "./DayNight";
+import { TeamMembers } from "./TeamMembers";
 import { WallScreens } from "./WallScreens";
 import { useFrame } from "@react-three/fiber";
 import { FURNITURE_URLS } from "@/lib/character-models";
@@ -98,6 +99,7 @@ export default function SceneCanvas() {
         <Building />
         <WallScreens />
         <Agents />
+        <TeamMembers />
         {!lite ? <ContactShadows position={[0, 0.02, 0]} opacity={0.35} scale={32} blur={2.2} far={8} /> : null}
         <CameraRig />
         <SimulationTicker />

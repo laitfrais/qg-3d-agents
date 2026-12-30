@@ -161,6 +161,25 @@ export type LeoMessage = {
   deliveredAt: string | null;
 };
 
+export type TeamProject = "paladium-java" | "paladium-bedrock" | "ng-bedrock";
+
+/** A real person of the team. A person on two projects appears twice. */
+export type TeamMember = {
+  handle: string;
+  /** Empty when unknown: show the handle. */
+  firstName: string;
+  project: TeamProject;
+  roomId: "palajava" | "bedrock" | "recube";
+  role: string;
+  skinUrl: string | null;
+  skinModel: "classic" | "slim";
+  currentWork: string;
+  notionUrl: string | null;
+  /** Never the reason of the absence. */
+  absent: boolean;
+  sortOrder: number;
+};
+
 export type WorldSeed = {
   schemaVersion: 1;
   worldId: string;

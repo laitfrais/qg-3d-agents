@@ -39,6 +39,7 @@ Appliquer les migrations dans cet ordre :
 6. `supabase/migrations/20261229180000_qg3d_inbox.sql`
 7. `supabase/migrations/20261229200000_qg3d_chat.sql` (conversation avec fichiers : voir `docs/chat-attachments.md`)
 8. `supabase/migrations/20261230100000_qg3d_inbox_mail.sql` (source « mail » de la liste d'attente ; à appliquer avant de redéployer `ingest`)
+9. `supabase/migrations/20261230190000_qg3d_team_members.sql` (équipe humaine ; à appliquer avant de redéployer `ingest`)
 
 La dernière migration est idempotente : colonnes `avatar_url` et `short_role`, historique des statuts, validations en attente, tokens hashés, limite de débit, lecture navigateur retirée. Les 11 agents sont réinsérés. Tant qu'un agent n'a pas envoyé de rapport, son statut reste Absent.
 

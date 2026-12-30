@@ -78,9 +78,10 @@ export const DESKS: DeskSlot[] = [
   desk("vilaoui-02", "vilaoui", 9.25, -3.7, 0),
   desk("vilaoui-03", "vilaoui", 6.75, -1.5, 0),
   desk("vilaoui-04", "vilaoui", 9.25, -1.5, 0),
-  desk("bedrock-pb-01", "bedrock", 7.2, -10.3, Math.PI),
-  desk("bedrock-ng-01", "bedrock", 10.7, -10.3, Math.PI),
-  desk("palajava-01", "palajava", -9, -10.2, Math.PI),
+  // Chefs de projet : devant leur équipe, face à elle (voir team-slots.ts).
+  desk("bedrock-pb-01", "bedrock", 7.2, -8.75, 0),
+  desk("bedrock-ng-01", "bedrock", 10.8, -8.75, 0),
+  desk("palajava-01", "palajava", -9, -8.75, 0),
   desk("recube-ops-01", "recube", -1.8, -10.2, Math.PI),
   desk("recube-ops-02", "recube", 1.8, -10.2, Math.PI),
   // Vie de Léo: two desks along the west wall, two along the east wall around the door.

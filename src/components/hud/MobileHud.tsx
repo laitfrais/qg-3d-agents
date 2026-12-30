@@ -105,11 +105,14 @@ const NAV: Array<{ id: CameraMode; label: string; icon: LucideIcon }> = [
 export function MobileNav({
   mode,
   teamOpen,
+  teamAlert,
   onMode,
   onTeam,
 }: {
   mode: CameraMode;
   teamOpen: boolean;
+  /** Someone in the Recube team is away. */
+  teamAlert: boolean;
   onMode: (mode: CameraMode) => void;
   onTeam: () => void;
 }) {
@@ -130,7 +133,8 @@ export function MobileNav({
           </button>
         );
       })}
-      <button type="button" aria-pressed={teamOpen} className={item(teamOpen)} onClick={onTeam}>
+      <button type="button" aria-label={teamAlert ? "Équipe, au moins une absence" : undefined} aria-pressed={teamOpen} className={`relative ${item(teamOpen)}`} onClick={onTeam}>
+        {teamAlert ? <span aria-hidden className="absolute right-[calc(50%-16px)] top-1.5 h-2.5 w-2.5 rounded-full bg-[#dc2626]" /> : null}
         <Users className="h-5 w-5" aria-hidden />
         <span className="text-[11px] font-medium">Équipe</span>
       </button>

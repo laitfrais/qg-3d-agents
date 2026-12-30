@@ -1464,6 +1464,17 @@ Deno.serve(async (request) => {
   const actor: ChatActor = { worldId: String(tokenRow.world_id), agentId: String(agent.id), grok: isGrok };
   const touchToken = () => supabase.from("agent_tokens").update({ last_used_at: observedAt }).eq("id", tokenRow.id);
 
+  if (record.type === "team_sync") {
+    if (!INBOX_WRITERS.has(String(agent.external_id)) && !INBOX_WRITERS.has(String(agent.id))) {
+      return json({ error: "agent_interdit" }, 403);
+    }
+    // Loaded on demand, so the rest of the function stays a single file.
+    const { handleTeamSync } = await import("./team.ts");
+    const result = await handleTeamSync(supabase, actor.worldId, record, observedAt);
+    if (result.status === 200) await touchToken();
+    return json(result.body, result.status);
+  }
+
   if (record.type === "chat_import") {
     if (!canImportChat(String(agent.external_id)) && !canImportChat(String(agent.id))) {
       return json({ error: "agent_interdit" }, 403);

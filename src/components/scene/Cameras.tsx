@@ -7,7 +7,10 @@ import * as THREE from "three";
 import { BUILDING, WALL_BOXES, pointInAabb, pointWalkableBase, ZONE_FOCUS } from "@/lib/building-plan";
 import { FIRST_PERSON_OBSTACLES } from "@/lib/furniture-plan";
 import { joystick } from "@/lib/joystick";
+import { getExtraSolids } from "@/lib/nav-grid";
 import { getRuntime } from "@/lib/office-sim";
+import { teamMemberKey } from "@/lib/team";
+import { assignTeamSlots } from "@/lib/team-slots";
 import { useQgStore, type CameraMode } from "@/lib/store";
 import { TOUCH_QUERY, useIsMobile } from "@/lib/use-mobile";
 
@@ -36,6 +39,9 @@ const PRESETS: Record<Exclude<CameraMode, "fpv">, { position: [number, number, n
 };
 
 type Preset = (typeof PRESETS)["desk"];
+
+/** Rooms where the human team sits in rows facing its lead. */
+const PROJECT_ROOMS = new Set(["palajava", "bedrock"]);
 
 /** Distance from the target at which the whole building fits, seen along `direction`. */
 function fitDistance(target: THREE.Vector3, direction: THREE.Vector3, fov: number, width: number, height: number): number {
@@ -90,7 +96,7 @@ function setFov(camera: THREE.Camera, fov: number) {
 
 function blocked(x: number, z: number): boolean {
   if (!pointWalkableBase(x, z)) return true;
-  const boxes = [...WALL_BOXES, ...FIRST_PERSON_OBSTACLES];
+  const boxes = [...WALL_BOXES, ...FIRST_PERSON_OBSTACLES, ...getExtraSolids()];
   return boxes.some((box) => pointInAabb(x, z, box, 0.28));
 }
 
@@ -107,6 +113,7 @@ function PresetCamera() {
   const mode = useQgStore((state) => state.cameraMode);
   const selected = useQgStore((state) => state.selectedAgentId);
   const focusZone = useQgStore((state) => state.focusZone);
+  const teamKey = useQgStore((state) => state.selectedTeamMemberKey);
   const goalPos = useRef(new THREE.Vector3(...PRESETS.desk.position));
   const goalTarget = useRef(new THREE.Vector3(...PRESETS.desk.target));
   const settled = useRef(false);
@@ -136,13 +143,21 @@ function PresetCamera() {
       camera.lookAt(...target);
       return;
     }
-    const focusKey = `${presetMode}:${selected ?? ""}:${focusZone ?? ""}:${mobile || portrait ? `${size.width}x${size.height}` : ""}`;
+    const focusKey = `${presetMode}:${selected ?? ""}:${focusZone ?? ""}:${teamKey ?? ""}:${mobile || portrait ? `${size.width}x${size.height}` : ""}`;
     if (focusKey !== lastKey.current) {
       lastKey.current = focusKey;
       settled.current = false;
     }
 
-    if (selected) {
+    const members = teamKey ? useQgStore.getState().teamMembers : [];
+    const member = members.find((item) => teamMemberKey(item) === teamKey);
+    // No desk left for them: the room itself is framed by the branch below.
+    const slot = member ? assignTeamSlots(members).get(teamKey!) : undefined;
+
+    if (slot) {
+      goalTarget.current.set(slot.seatX, 0.8, slot.seatZ);
+      goalPos.current.set(slot.seatX + 2.2, 3.6, slot.seatZ + 3.4);
+    } else if (selected) {
       const runtime = getRuntime(selected);
       if (runtime?.visible) {
         goalTarget.current.set(runtime.x, 0.9, runtime.z);
@@ -154,7 +169,10 @@ function PresetCamera() {
       const focus = ZONE_FOCUS[focusZone];
       goalTarget.current.set(focus.x, 0.6, focus.z);
       const back = portrait ? 1.6 : 1;
-      goalPos.current.set(focus.x + 6.4 * back, 0.6 + 6.6 * back, focus.z + 7.1 * back);
+      // Project rooms are seen square on and from higher up: the rows read as
+      // rows, and no side wall cuts through them.
+      const [dx, dy, dz] = PROJECT_ROOMS.has(focusZone) ? [0, 9.8, 4.8] : [6.4, 6.6, 7.1];
+      goalPos.current.set(focus.x + dx * back, 0.6 + dy * back, focus.z + dz * back);
     } else {
       goalPos.current.set(...position);
       goalTarget.current.set(...target);
