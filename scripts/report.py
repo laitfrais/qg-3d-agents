@@ -11,6 +11,9 @@ Liste « Ils attendent ta réponse » (token d'Hector par défaut, ou --agent <G
       attache ou met à jour la proposition de réponse (CLE : external_key ou inbox_item_id)
   report.py --inbox-reply-status CLE --reply-status sent|failed [--error "..."] [--revision N]
       résultat d'un envoi validé (ou échec d'une génération)
+  report.py --inbox-history CLE --history-file FICHIER
+      remplace le seul historique d'un élément (tableau JSON, - pour stdin ; [] l'efface),
+      sans toucher à la proposition ni à l'état
   Voir docs/INBOX-TRIAGE.md.
 
 Conversation avec Léo (token de l'agent ; celui de Grok Bot écrit dans son fil) :
@@ -29,6 +32,9 @@ et en option avatar_url, permalink, plus :
   reply_draft      proposition de réponse (4000 max) ; un texte nouveau crée une nouvelle révision
   needs_reply      false si aucune réponse n'est attendue (true par défaut)
   triage_reason    pourquoi aucune réponse n'est attendue (160 max)
+  history          derniers messages de la discussion, 8 conservés (100 reçus max) :
+                   [{"author": "...", "from_leo": false, "text": "...", "sent_at": "ISO 8601"}]
+                   absent : l'historique existant est conservé ; [] : il est effacé
 """
 
 from __future__ import annotations
@@ -251,6 +257,21 @@ def reply_status_payload(args: argparse.Namespace) -> dict:
     return payload
 
 
+def history_payload(args: argparse.Namespace) -> dict:
+    if args.history_file is None:
+        sys.stderr.write("--inbox-history exige --history-file.\n")
+        sys.exit(2)
+    try:
+        history = json.loads(read_text(args.history_file))
+    except ValueError as error:
+        sys.stderr.write(f"JSON illisible : {error}\n")
+        sys.exit(2)
+    if not isinstance(history, list):
+        sys.stderr.write("Attendu : un tableau JSON de messages.\n")
+        sys.exit(2)
+    return {"type": "inbox_history", **inbox_target(args.inbox_history), "history": history}
+
+
 def inbox_payload(args: argparse.Namespace) -> dict | None:
     chosen = [
         args.inbox_upsert_json,
@@ -258,6 +279,7 @@ def inbox_payload(args: argparse.Namespace) -> dict | None:
         args.inbox_sync,
         args.inbox_reply_draft,
         args.inbox_reply_status,
+        args.inbox_history,
     ]
     if sum(value is not None for value in chosen) > 1:
         sys.stderr.write("Une seule action --inbox-* à la fois.\n")
@@ -271,6 +293,11 @@ def inbox_payload(args: argparse.Namespace) -> dict | None:
     if args.inbox_reply_status is None and any(v is not None for v in (args.reply_status, args.error, args.revision)):
         sys.stderr.write("--reply-status, --error et --revision s'utilisent avec --inbox-reply-status.\n")
         sys.exit(2)
+    if args.inbox_history is None and args.history_file is not None:
+        sys.stderr.write("--history-file s'utilise avec --inbox-history.\n")
+        sys.exit(2)
+    if args.inbox_history is not None:
+        return history_payload(args)
     if args.inbox_reply_draft is not None:
         return reply_draft_payload(args)
     if args.inbox_reply_status is not None:
@@ -320,6 +347,8 @@ def main() -> None:
     parser.add_argument("--reply-status", choices=("sent", "failed"))
     parser.add_argument("--error", help="raison d'un échec (300 caractères max)")
     parser.add_argument("--revision", type=int, help="révision traitée, telle que reçue dans la demande")
+    parser.add_argument("--inbox-history", metavar="CLE", help="attacher l'historique à un élément existant")
+    parser.add_argument("--history-file", metavar="FICHIER", help="tableau JSON de messages (- pour stdin)")
     args = parser.parse_args()
 
     inbox = inbox_payload(args)

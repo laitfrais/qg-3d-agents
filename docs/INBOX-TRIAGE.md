@@ -55,8 +55,39 @@ report.py --inbox-upsert-json elements.json
 }]
 ```
 
-`context_summary` (600 max) et `reply_draft` (4000 max) sont les seuls contenus stockés.
-Jamais de secret, de mot de passe, d'IBAN, de numéro de carte ni de note d'étudiant. Pas de copie de la discussion.
+Les contenus stockés sont `context_summary` (600 max), `reply_draft` (4000 max) et un court `history`
+(voir ci-dessous). Jamais de secret, de mot de passe, d'IBAN, de numéro de carte ni de note d'étudiant.
+Pas de copie complète de la discussion.
+
+### Historique
+
+`history` montre à Léo les derniers messages, au-dessus de la proposition.
+
+```json
+[
+  { "author": "Camille Exemple", "from_leo": false, "text": "Tu as pu regarder ?", "sent_at": "2026-12-30T08:40:00Z" },
+  { "author": "Léo", "from_leo": true, "text": "Pas encore, ce midi.", "sent_at": "2026-12-30T08:55:00Z" }
+]
+```
+
+Il se transmet dans un élément de `--inbox-upsert-json`, ou seul sur un élément existant, quel que soit son
+état (même validé ou envoyé), sans toucher à la proposition, à sa révision ni à l'état :
+
+```bash
+report.py --inbox-history "CLE" --history-file messages.json   # CLE : external_key ou inbox_item_id ; - pour stdin
+```
+
+Requête correspondante : `{"type": "inbox_history", "external_key": "CLE", "history": [...]}` (ou `inbox_item_id`).
+
+- Chaque envoi **remplace** l'historique : envoie les derniers messages, pas seulement le nouveau.
+- 100 messages reçus au maximum, les 8 plus récents sont gardés, triés par `sent_at`. Auteur coupé à 80
+  caractères, texte à 1000.
+- Sans `history`, un upsert conserve l'existant. `[]` efface. Un historique vide après nettoyage ne change rien
+  dans un upsert et est refusé (`historique_vide`) par `inbox_history`.
+- Le QG retire les réponses citées, les signatures et les liens, remplace en entier un message contenant une
+  donnée sensible, et masque numéros de téléphone et codes de vérification (toutes sources).
+- Ces filtres reposent sur des motifs et ne détectent pas tout : n'envoie jamais un contenu sensible en comptant
+  sur eux, ni un numéro de téléphone.
 
 ### Téléphone (WhatsApp et SMS)
 

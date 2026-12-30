@@ -9,6 +9,7 @@ import {
   formatReplyMessage,
   inboxCards,
   mapInboxRow,
+  messageTime,
   sentItems,
   type InboxItem,
 } from "../src/lib/inbox";
@@ -119,10 +120,10 @@ async function loadIngest(db: ReturnType<typeof fakeDb>) {
   };
 }
 
-function blockOf(path: string): string {
+function blockOf(path: string, name = "Triage et propositions", last = "triage et propositions"): string {
   const text = readFileSync(path, "utf8");
-  const start = text.indexOf("/* --- Triage et propositions");
-  const end = text.indexOf("/* --- Fin du bloc triage et propositions");
+  const start = text.indexOf(`/* --- ${name}`);
+  const end = text.indexOf(`/* --- Fin du bloc ${last}`);
   return start < 0 || end < 0 ? `introuvable dans ${path}` : text.slice(start, end).replace(/^export /gm, "");
 }
 
@@ -269,6 +270,80 @@ async function main() {
     expect(`sync ${source}`, row(key).status === "answered" && row(bare).status === "pending");
   }
   expect("sync sms laisse whatsapp", row("whatsapp:lou-essai:1798617600").status === "pending");
+
+  /* Historique */
+  const historyBlock = (path: string) => blockOf(path, "Historique de conversation", "historique");
+  expect(
+    "bloc historique identique dans les deux copies",
+    historyBlock("src/lib/ingest-validate.ts") === historyBlock("supabase/functions/ingest/index.ts"),
+  );
+  const at = (minute: number) => `2026-12-30T08:${String(minute).padStart(2, "0")}:00Z`;
+  const said = (text: string, minute = 0, extra: Row = {}) => ({
+    author: "Camille Exemple", from_leo: false, text, sent_at: at(minute), ...extra,
+  });
+  const stored = () => (row("slack:h").history ?? []) as Array<{ author: string; text: string; sent_at: string }>;
+  const attach = (history: unknown, target: Row = { external_key: "slack:h" }) =>
+    ingest({ type: "inbox_history", ...target, history });
+  const cleaned = async (text: string) => {
+    await attach([said(text)]);
+    return stored()[0]?.text;
+  };
+
+  await send({ external_key: "slack:h", reply_draft: "Brouillon", history: Array.from({ length: 12 }, (_, i) => said(`m${11 - i}`, 11 - i)) });
+  expect("8 plus récents, triés", stored().map((m) => m.text).join() === "m4,m5,m6,m7,m8,m9,m10,m11");
+  await send({ external_key: "slack:h" });
+  expect("un upsert sans history le conserve", stored().length === 8);
+
+  for (const status of ["validated", "sent"]) {
+    Object.assign(row("slack:h"), { reply_status: status, status: status === "sent" ? "answered" : "pending" });
+    const before = { ...row("slack:h") };
+    const result = await attach([said(`après ${status}`)], { inbox_item_id: before.id });
+    const after = row("slack:h");
+    const changed = Object.keys(after).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(before[key]));
+    expect(`historique seul sur ${status}`, result.body.count === 1 && changed.every((key) => key === "history" || key === "updated_at") && changed.includes("history"));
+  }
+  expect("élément absent", (await attach([said("x")], { external_key: "absent" })).status === 404);
+  expect("deux cibles refusées", (await attach([], { external_key: "slack:h", inbox_item_id: HECTOR })).status === 400);
+  for (const bad of ["x", [said("x", 0, { sent_at: "hier" })], [said("x", 0, { from_leo: "oui" })], [said("x", 0, { phone: "1" })]]) {
+    expect(`historique invalide : ${JSON.stringify(bad)}`, (await attach(bad)).status === 400);
+  }
+
+  for (const secret of [
+    "FR7630006000011234567890189", "FR76 3000 6000 0112 3456 7890 189", "Mon mot de passe : Abc123", "mdp: hunter2",
+    "L'élève a eu 12/20", "Sa moyenne est de 9 sur 20", "ma carte bancaire expire", "ghp_abcdefghijklmnopqrstuvwxyz",
+  ]) {
+    expect(`masqué en entier : ${secret}`, (await cleaned(secret)) === "[message masqué : donnée sensible]");
+  }
+  for (const [input, leaked] of [
+    ["Appelle au 06 12 34 56 78", "34"], ["Appelle au +33 6 12 34 56 78 stp", "56"],
+    ["Ton code de vérification est 483920", "483920"], ["483 920", "920"],
+    ["Code : A7F3K9", "A7F3K9"], ["Réinitialise ici https://exemple.test/reset?t=abc123", "abc123"],
+  ]) {
+    const output = await cleaned(input);
+    expect(`partiellement masqué : ${input} => ${output}`, output !== undefined && !output.includes(leaked));
+  }
+  expect("date et heure conservées", (await cleaned("Rendez-vous le 2026-12-30 à 14:00")) === "Rendez-vous le 2026-12-30 à 14:00");
+  for (const [input, output] of [
+    ["Oui ok\n\nLe mar. 29 déc. 2026 à 10:00, Sam <sam@exemple.test> a\nécrit :\n> ancien", "Oui ok"],
+    ["Yes\nOn Tue, Dec 29, 2026 at 10:00 Sam wrote:\nold", "Yes"],
+    ["Voilà\n> cité\nEt la suite", "Voilà\nEt la suite"],
+    ["Merci\n-- \nSam, directeur", "Merci"],
+    ["À jeudi\nCordialement,\nSam Factice", "À jeudi"],
+    ["Ok\nDe : Sam\nEnvoyé : lundi\nancien", "Ok"],
+  ]) {
+    expect(`citation et signature : ${JSON.stringify(input)}`, (await cleaned(input)) === output);
+  }
+  await attach([said("x".repeat(3000), 0, { author: "A".repeat(200) })]);
+  expect("longueurs plafonnées", [...stored()[0].text].length === 1000 && [...stored()[0].author].length === 80);
+  await attach([said("x", 0, { author: "+33 6 12 34 56 78" })]);
+  expect("auteur sans numéro", stored()[0].author === "[numéro masqué]");
+  expect("rien d'exploitable : refus, existant gardé", (await attach([said("> cité")])).body.error === "historique_vide" && stored().length === 1);
+  await attach([]);
+  expect("[] efface", row("slack:h").history === null);
+  expect("ancien élément sans historique", mapInboxRow({ ...row("slack:h"), history: undefined }).history.length === 0);
+  await attach([said("Bonjour", 5, { from_leo: true })]);
+  expect("lecture côté client", mapInboxRow(row("slack:h")).history[0].fromLeo === true);
+  expect("heure de Paris", messageTime("2026-12-30T23:30:00Z").includes("00:30") && messageTime("2026-07-01T12:00:00Z").includes("14:00"));
 
   /* Helpers et message au relais */
   const demo = SEED_INBOX;

@@ -29,12 +29,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const GROK_BOT_ID = "70db99e2-8381-45a5-8a2c-166aba0f54ec";
 const HECTOR_ID = "e8647bea-acaa-48eb-b05f-8ce95ced5caa";
 const INBOX_WRITERS = new Set([HECTOR_ID, "70db99e2-8381-45a5-8a2c-166aba0f54ec"]);
-const INBOX_TYPES = new Set(["inbox_upsert", "inbox_resolve", "inbox_sync", "inbox_reply_draft", "inbox_reply_status"]);
+const INBOX_TYPES = new Set(["inbox_upsert", "inbox_resolve", "inbox_sync", "inbox_reply_draft", "inbox_reply_status", "inbox_history"]);
 const INBOX_KEYS: Record<string, Set<string>> = {
   inbox_upsert: new Set(["type", "items"]),
   inbox_resolve: new Set(["type", "external_keys"]),
   inbox_sync: new Set(["type", "source", "pending_keys"]),
   inbox_reply_draft: new Set(["type", "external_key", "inbox_item_id", "reply_draft", "context_summary"]),
+  inbox_history: new Set(["type", "external_key", "inbox_item_id", "history"]),
   inbox_reply_status: new Set(["type", "external_key", "inbox_item_id", "status", "error", "revision"]),
 };
 const INBOX_ITEM_KEYS = new Set([
@@ -49,6 +50,7 @@ const INBOX_ITEM_KEYS = new Set([
   "reply_draft",
   "needs_reply",
   "triage_reason",
+  "history",
 ]);
 const INBOX_SOURCES = new Set(["slack", "discord", "mail", "whatsapp", "sms", "autre"]);
 const EXTERNAL_KEY = /^[A-Za-z0-9._:\/#@=+-]{1,200}$/;
@@ -146,11 +148,13 @@ type InboxEntry = {
   reply_draft?: string;
   needs_reply?: boolean;
   triage_reason?: string;
+  history?: HistoryMessage[];
 };
 
 type InboxTarget = { externalKey: string } | { itemId: string };
 
 type InboxCommand =
+  | { type: "inbox_history"; target: InboxTarget; history: HistoryMessage[] }
   | { type: "inbox_upsert"; items: InboxEntry[] }
   | { type: "inbox_resolve"; externalKeys: string[] }
   | { type: "inbox_sync"; source: string; pendingKeys: string[] }
@@ -200,6 +204,126 @@ function parseText(
   return { ok: true, text: text || undefined };
 }
 
+/* --- Historique de conversation (bloc identique dans src/lib/ingest-validate.ts et la fonction ingest) --- */
+
+const HISTORY_KEYS = new Set(["author", "from_leo", "text", "sent_at"]);
+const HISTORY_MAX = 8;
+const HISTORY_MAX_INPUT = 100;
+const HISTORY_MAX_AUTHOR = 80;
+const HISTORY_MAX_TEXT = 1000;
+const HISTORY_MAX_RAW = 20_000;
+const HISTORY_MASKED = "[message masqué : donnée sensible]";
+
+type HistoryMessage = { author: string; from_leo: boolean; text: string; sent_at: string };
+
+/** En plus de sensitive() : un message concerné est remplacé en entier. */
+const HISTORY_SECRETS = [
+  /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b/,
+  /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAKIA[A-Z0-9]{16}\b/,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|-----BEGIN [A-Z ]*KEY/,
+  /\b(?:mdp|passwd|api[ _-]?key|cle api|secret|token)\b\s*(?:[:=]|est\b|is\b)/i,
+  /\b(?:cvv|cvc|cryptogramme|carte (?:bancaire|bleue)|(?:numero|n°) de compte|compte bancaire|solde (?:de|du) (?:votre |ton |mon )?compte)\b/i,
+  /\b(?:note|moyenne)s?\b.{0,40}\b\d{1,2}(?:[.,]\d+)?\s*sur\s*20\b/i,
+  /\b(?:eleve|etudiante?)s?\b.{0,60}\b(?:note|moyenne)\b.{0,20}\d/i,
+];
+
+const PHONE_NUMBERS = [
+  /(?<![\w+])(?:\+|00)\d{1,3}(?:[\s.()-]{0,3}\d){6,12}(?!\d)/g,
+  /(?<![\w+])0[1-9](?:[\s.-]?\d{2}){4}(?!\d)/g,
+  /(?<![\w+])\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!\d)/g,
+  /(?<![\w+])\d{9,}(?!\d)/g,
+];
+
+/** Coupe les réponses citées et les signatures : seul le message lui-même reste. */
+function stripQuotesAndSignature(value: string): string {
+  let text = value;
+  const markers = [
+    /^[ \t]*(?:Le|On)\s(?=[^\n]*(?:\n[^\n]*){0,2}?\d)[^\n]*(?:\n[^\n]*){0,2}?(?:a[ \t\n]+écrit|wrote)[ \t\u00a0\u202f]*:[ \t]*$/m,
+    /^[ \t]*-{2,}[ \t]*(?:Message d'origine|Message original|Original Message|Forwarded message|Message transféré)/im,
+    /^[ \t]*_{10,}[ \t]*$/m,
+    /^[ \t]*\*?(?:De|From)[ \t\u00a0]?:[^\n]*\n(?:[^\n]*\n)?[ \t]*\*?(?:Envoyé|Date|Sent)[ \t\u00a0]?:/m,
+    /^--[ \t]*$/m,
+    /^[ \t]*(?:Envoyé (?:de|depuis) (?:mon|ma)|Sent from my|Get Outlook for|Télécharger Outlook)\b/im,
+  ];
+  for (const marker of markers) {
+    const found = marker.exec(text);
+    if (found) text = text.slice(0, found.index);
+  }
+  const lines = text.split("\n").filter((line) => !/^[ \t]*>/.test(line));
+  const closing =
+    /^[ \t]*(?:(?:bien )?cordialement|bien [àa] (?:toi|vous)|(?:best|kind|warm) regards|regards|sinc[èe]res salutations)[ \t]*[,.!]?[ \t]*$/i;
+  const at = lines.findIndex((line, index) => index > 0 && lines.length - index <= 10 && closing.test(line));
+  return (at < 0 ? lines : lines.slice(0, at)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+const plainText = (value: string) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+
+function isSensitiveMessage(value: string): boolean {
+  const plain = plainText(value);
+  return sensitive(value) || sensitive(plain) || HISTORY_SECRETS.some((pattern) => pattern.test(plain));
+}
+
+function maskNumbers(value: string): string {
+  let text = value;
+  for (const pattern of PHONE_NUMBERS) text = text.replace(pattern, "[numéro masqué]");
+  // Un message réduit à quelques chiffres est presque toujours un code.
+  if (/^\W*\d(?:[ -]?\d){3,7}\W*$/.test(text)) return "[code masqué]";
+  if (/\b(?:codes?|otp|pin|2fa|mfa|digicode|passcode|verification)\b/i.test(plainText(text))) {
+    text = text.replace(/\b(?:\d{3}[ -]\d{3}|(?=[A-Za-z-]*\d[A-Za-z-]*\d)[A-Za-z0-9-]{4,12})\b/g, "[code masqué]");
+  }
+  return text;
+}
+
+function clip(value: string, max: number): string {
+  const chars = [...value];
+  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : value;
+}
+
+/** Caractères de contrôle et demi-paires refusés par jsonb. */
+const printable = (value: string) =>
+  value.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]|\p{Surrogate}/gu, "");
+
+/** Les liens peuvent porter un jeton : aucun n'est conservé. */
+const withoutLinks = (value: string) => value.replace(/\b(?:https?:\/\/|www\.)[^\s<>"]+/gi, "[lien]");
+
+function cleanAuthor(value: string): string {
+  const name = withoutLinks(printable(value))
+    .replace(/<[^<>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!name || isSensitiveMessage(name)) return "Contact";
+  return clip(maskNumbers(name), HISTORY_MAX_AUTHOR);
+}
+
+/** null : message vide une fois nettoyé. Le contenu sensible n'est jamais conservé, même en partie. */
+function cleanMessage(value: string): string | null {
+  const text = withoutLinks(stripQuotesAndSignature(printable(value.slice(0, HISTORY_MAX_RAW))));
+  if (!text) return null;
+  return isSensitiveMessage(text) ? HISTORY_MASKED : clip(maskNumbers(text), HISTORY_MAX_TEXT);
+}
+
+/** Les HISTORY_MAX messages les plus récents, du plus ancien au plus récent. */
+function parseHistory(value: unknown): { ok: true; history: HistoryMessage[] } | { ok: false; error: string } {
+  const invalid = { ok: false as const, error: "historique_invalide" };
+  if (!Array.isArray(value) || value.length > HISTORY_MAX_INPUT) return invalid;
+  const messages: HistoryMessage[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return invalid;
+    const message = raw as Record<string, unknown>;
+    if (Object.keys(message).some((key) => !HISTORY_KEYS.has(key))) return { ok: false, error: "champ_interdit" };
+    const { author, from_leo, text, sent_at } = message;
+    if (typeof author !== "string" || typeof from_leo !== "boolean" || typeof text !== "string") return invalid;
+    if (typeof sent_at !== "string" || !ISO_DATE.test(sent_at) || !Number.isFinite(Date.parse(sent_at))) return invalid;
+    const cleaned = cleanMessage(text);
+    if (cleaned === null) continue;
+    messages.push({ author: cleanAuthor(author), from_leo, text: cleaned, sent_at: new Date(sent_at).toISOString() });
+  }
+  messages.sort((a, b) => Date.parse(a.sent_at) - Date.parse(b.sent_at));
+  return { ok: true, history: messages.slice(-HISTORY_MAX) };
+}
+
+/* --- Fin du bloc historique --- */
+
 /** inbox_reply_draft et inbox_reply_status désignent l'élément par external_key ou inbox_item_id. */
 function parseTarget(record: Record<string, unknown>): InboxTarget | null {
   const key = record.external_key;
@@ -242,6 +366,13 @@ function parseInboxEntry(value: unknown): { ok: true; entry: InboxEntry } | { ok
   );
   if (!reason.ok) return reason;
   if (item.needs_reply != null && typeof item.needs_reply !== "boolean") return { ok: false, error: "triage_invalide" };
+  // [] efface l'historique ; absent, ou entièrement vide après nettoyage, le conserve.
+  let history: HistoryMessage[] | undefined;
+  if (item.history != null) {
+    const parsed = parseHistory(item.history);
+    if (!parsed.ok) return parsed;
+    if (parsed.history.length > 0 || (item.history as unknown[]).length === 0) history = parsed.history;
+  }
   return {
     ok: true,
     entry: {
@@ -256,6 +387,7 @@ function parseInboxEntry(value: unknown): { ok: true; entry: InboxEntry } | { ok
       ...(draft.text === undefined ? {} : { reply_draft: draft.text }),
       ...(typeof item.needs_reply === "boolean" ? { needs_reply: item.needs_reply } : {}),
       ...(reason.text === undefined ? {} : { triage_reason: reason.text }),
+      ...(history === undefined ? {} : { history }),
     },
   };
 }
@@ -364,6 +496,17 @@ function parseInbox(record: Record<string, unknown>): { ok: true; command: Inbox
       ? { ok: true, command: { type, source, pendingKeys } }
       : { ok: false, error: "cle_invalide" };
   }
+  if (type === "inbox_history") {
+    const target = parseTarget(record);
+    if (!target) return { ok: false, error: "cle_invalide" };
+    const parsed = parseHistory(record.history);
+    if (!parsed.ok) return parsed;
+    // Rien d'exploitable après nettoyage : on n'efface pas l'existant par accident.
+    if (parsed.history.length === 0 && (record.history as unknown[]).length > 0) {
+      return { ok: false, error: "historique_vide" };
+    }
+    return { ok: true, command: { type, target, history: parsed.history } };
+  }
   if (type === "inbox_reply_draft") {
     const target = parseTarget(record);
     if (!target) return { ok: false, error: "cle_invalide" };
@@ -405,6 +548,8 @@ function parseInbox(record: Record<string, unknown>): { ok: true; command: Inbox
 
 type Row = Record<string, unknown>;
 
+const historyColumn = (history: HistoryMessage[]) => (history.length > 0 ? history : null);
+
 /*
  * Upsert keeps Léo's choices: pinned and snooze are never written here.
  * An answered item only reopens when a newer message arrives (later received_at);
@@ -421,6 +566,19 @@ async function applyInbox(
 ): Promise<{ ok: boolean; count: number; missing?: boolean; ignored?: string }> {
   if (command.type === "inbox_reply_draft" || command.type === "inbox_reply_status") {
     return applyInboxReply(supabase, worldId, command, now);
+  }
+  if (command.type === "inbox_history") {
+    // Seul l'historique est écrit : proposition, révision et état restent intacts.
+    const [column, value] =
+      "itemId" in command.target ? ["id", command.target.itemId] : ["external_key", command.target.externalKey];
+    const { data, error } = await supabase
+      .from("inbox_items")
+      .update({ history: historyColumn(command.history), updated_at: now })
+      .eq("world_id", worldId)
+      .eq(column, value)
+      .select("id");
+    if (error) return { ok: false, count: 0 };
+    return data?.length ? { ok: true, count: 1 } : { ok: true, count: 0, missing: true };
   }
   const answered = { status: "answered", snooze_until: null, updated_at: now };
   const failed = { ok: false, count: 0 };
@@ -474,6 +632,7 @@ async function applyInbox(
     delete item.reply_draft;
     delete item.needs_reply;
     delete item.triage_reason;
+    delete item.history;
     const old = known.get(item.external_key);
     let receivedAt = item.received_at;
     if (old?.status === "answered") {
@@ -514,6 +673,10 @@ async function applyInbox(
     if (item.context_summary !== undefined) {
       const { error: contextError } = await update({ context_summary: item.context_summary });
       if (contextError) return failed;
+    }
+    if (item.history !== undefined) {
+      const { error: historyError } = await update({ history: historyColumn(item.history) });
+      if (historyError) return failed;
     }
     const draft = upsertDraftPatch(old, item);
     if (draft) {

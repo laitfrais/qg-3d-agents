@@ -30,6 +30,8 @@ export const REPLY_STATUS_LABEL: Record<ReplyStatus, string> = {
   failed: "Échec",
 };
 
+export type HistoryEntry = { author: string; fromLeo: boolean; text: string; sentAt: string };
+
 export type InboxItem = {
   id: string;
   source: InboxSource;
@@ -52,6 +54,7 @@ export type InboxItem = {
   needsReply: boolean;
   triageReason: string | null;
   triageOverride: "dismissed" | "restored" | null;
+  history: HistoryEntry[];
 };
 
 /** One card per person (and per source): their threads stay together. */
@@ -105,7 +108,30 @@ export function mapInboxRow(row: Record<string, unknown>): InboxItem {
     needsReply: row.needs_reply !== false,
     triageReason: row.triage_reason ? String(row.triage_reason) : null,
     triageOverride: row.triage_override === "dismissed" || row.triage_override === "restored" ? row.triage_override : null,
+    history: mapHistory(row.history),
   };
+}
+
+function mapHistory(value: unknown): HistoryEntry[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((raw: Record<string, unknown> | null) =>
+    raw && typeof raw.text === "string" && typeof raw.sent_at === "string"
+      ? [{ author: String(raw.author ?? ""), fromLeo: raw.from_leo === true, text: raw.text, sentAt: raw.sent_at }]
+      : [],
+  );
+}
+
+const MESSAGE_TIME = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Europe/Paris",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+export function messageTime(sentAt: string): string {
+  const time = Date.parse(sentAt);
+  return Number.isFinite(time) ? MESSAGE_TIME.format(time) : "";
 }
 
 export function httpUrl(value: unknown): string | null {

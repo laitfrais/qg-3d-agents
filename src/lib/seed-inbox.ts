@@ -33,11 +33,16 @@ function demo(
     needsReply: true,
     triageReason: null,
     triageOverride: null,
+    history: [],
     ...extra,
   };
 }
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+/** Fil fictif : [minutes écoulées, message de Léo ?, texte]. */
+const thread = (author: string, messages: [number, boolean, string][]) =>
+  messages.map(([minutes, fromLeo, text]) => ({ author: fromLeo ? "Léo" : author, fromLeo, text, sentAt: ago(minutes) }));
 
 export const SEED_INBOX: InboxItem[] = [
   demo(1, "slack", "Camille Exemple", "Peux-tu relire la proposition avant envoi ?", 120, false, undefined, {
@@ -45,8 +50,22 @@ export const SEED_INBOX: InboxItem[] = [
     replyDraft: "Salut Camille, je la relis cet après-midi et je te fais un retour avant ce soir.",
     replyRevision: 1,
     replyStatus: "ready",
+    history: thread("Camille Exemple", [
+      [3 * 24 * 60, false, "Salut, je démarre la proposition pour le partenaire (exemple)."],
+      [3 * 24 * 60 - 12, true, "Top. Tu me l'envoies quand elle est prête ?"],
+      [26 * 60, false, "Première version terminée. Il reste le budget à caler."],
+      [25 * 60, true, "Garde une marge sur le budget, et raccourcis l'intro."],
+      [180, false, "C'est fait : intro plus courte et budget ajusté.\nJe dois l'envoyer avant vendredi."],
+      [120, false, "Peux-tu relire la proposition avant envoi ?"],
+    ]),
   }),
-  demo(2, "discord", "Alex Démo", "Question sur la date du prochain événement", 35),
+  demo(2, "discord", "Alex Démo", "Question sur la date du prochain événement", 35, false, undefined, {
+    history: thread("Alex Démo", [
+      [50, false, "On hésite entre le 14 et le 21 pour l'événement."],
+      [42, true, "Le 14 je ne suis pas là."],
+      [35, false, "Alors le 21, ça te va ?"],
+    ]),
+  }),
   demo(3, "slack", "Sacha Test", "Besoin de ton avis sur la maquette", 27 * 60, false, undefined, {
     contextSummary: "Deux variantes de l'écran d'accueil sont proposées, Sacha attend ton choix.",
     replyStatus: "generating",
@@ -80,5 +99,11 @@ export const SEED_INBOX: InboxItem[] = [
     needsReply: false,
     triageOverride: "dismissed",
   }),
-  demo(11, "sms", "Sam Factice", "Tu peux me rappeler en fin de journée ?", 90, false, "https://messages.google.com/web/"),
+  demo(11, "sms", "Sam Factice", "Tu peux me rappeler en fin de journée ?", 90, false, "https://messages.google.com/web/", {
+    history: thread("Sam Factice", [
+      [100, false, "Tu es dispo aujourd'hui ?"],
+      [95, true, "En réunion jusqu'à 16 h."],
+      [90, false, "Tu peux me rappeler en fin de journée ?"],
+    ]),
+  }),
 ];

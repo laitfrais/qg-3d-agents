@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { BellOff, Check, Clock, ExternalLink, Mic, Pin, PinOff, Sparkles, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -9,10 +9,12 @@ import {
   REPLY_MAX_INSTRUCTION,
   REPLY_STATUS_LABEL,
   replyBlocker,
+  messageTime,
   replyIsStale,
   SNOOZE_OPTIONS,
   SOURCE_LABEL,
   waitLabel,
+  type HistoryEntry,
   type InboxAction,
   type InboxItem,
   type ReplyAction,
@@ -60,6 +62,36 @@ function DictateButton({ onText }: { onText: (text: string) => void }) {
       <Mic className="h-4 w-4" />
       <span className="text-xs">{listening ? "Arrêter" : "Dicter"}</span>
     </button>
+  );
+}
+
+/** Derniers messages de la discussion, ouverts sur le plus récent. */
+function History({ messages }: { messages: HistoryEntry[] }) {
+  const box = useRef<HTMLOListElement>(null);
+  // Compared by content: a refresh of the board must not move the reader.
+  const content = JSON.stringify(messages);
+  useLayoutEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [content]);
+  return (
+    <ol
+      ref={box}
+      tabIndex={0}
+      aria-label="Derniers messages de la discussion"
+      className="max-h-52 space-y-1.5 overflow-y-auto overflow-x-hidden rounded-lg border border-black/10 bg-black/5 p-2 mobile:max-h-44"
+    >
+      {messages.map((message, index) => (
+        <li
+          key={`${message.sentAt}-${index}`}
+          className={`w-fit min-w-0 max-w-[85%] rounded-lg px-2 py-1 ${message.fromLeo ? "ml-auto bg-[#2a2118] text-[#f6f1e7]" : "bg-white"}`}
+        >
+          <p className="break-words text-[11px] leading-4 opacity-70 [overflow-wrap:anywhere]">
+            <span className="font-semibold">{message.fromLeo ? "Toi" : message.author}</span> · {messageTime(message.sentAt)}
+          </p>
+          <p className="whitespace-pre-wrap break-words text-xs [overflow-wrap:anywhere]">{message.text}</p>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -259,6 +291,7 @@ export function InboxDetail({
                 </a>
               ) : null}
             </div>
+            {item.history.length > 0 ? <History key={item.id} messages={item.history} /> : null}
             {!item.needsReply ? (
               <div className="space-y-2">
                 <p className="text-xs">Sans réponse nécessaire : {filterReason(item)}</p>
