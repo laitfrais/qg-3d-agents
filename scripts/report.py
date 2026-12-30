@@ -7,6 +7,11 @@ Liste « Ils attendent ta réponse » (token d'Hector par défaut, ou --agent <G
   report.py --inbox-sync SOURCE --pending [CLE ...]
       marque répondu tout ce qui, dans SOURCE, n'est plus dans --pending
       (--pending sans clé : plus personne n'attend)
+  report.py --inbox-reply-draft CLE --body "..." [--body-file FICHIER] [--context "..."]
+      attache ou met à jour la proposition de réponse (CLE : external_key ou inbox_item_id)
+  report.py --inbox-reply-status CLE --reply-status sent|failed [--error "..."] [--revision N]
+      résultat d'un envoi validé (ou échec d'une génération)
+  Voir docs/INBOX-TRIAGE.md.
 
 Conversation avec Léo (token de l'agent ; celui de Grok Bot écrit dans son fil) :
   report.py --chat-reply --to-leo --body "..." [--attach FICHIER ...]
@@ -15,7 +20,11 @@ Conversation avec Léo (token de l'agent ; celui de Grok Bot écrit dans son fil
 
 Sources : slack, discord, mail, whatsapp, autre.
 Élément : source, external_key, person_name, subject (80 max), received_at (ISO 8601),
-et en option avatar_url, permalink.
+et en option avatar_url, permalink, plus :
+  context_summary  court contexte (600 caractères max, aucun secret, IBAN ni note d'étudiant)
+  reply_draft      proposition de réponse (4000 max) ; un texte nouveau crée une nouvelle révision
+  needs_reply      false si aucune réponse n'est attendue (true par défaut)
+  triage_reason    pourquoi aucune réponse n'est attendue (160 max)
 """
 
 from __future__ import annotations
@@ -25,6 +34,7 @@ import base64
 import json
 import mimetypes
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -193,14 +203,74 @@ def read_items(path: str) -> list:
     return items
 
 
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", re.I)
+
+
+def inbox_target(value: str) -> dict:
+    return {"inbox_item_id": value} if UUID_RE.match(value) else {"external_key": value}
+
+
+def read_text(path: str) -> str:
+    try:
+        if path == "-":
+            return sys.stdin.read()
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except (OSError, ValueError) as error:
+        sys.stderr.write(f"Fichier illisible : {error}\n")
+        sys.exit(2)
+
+
+def reply_draft_payload(args: argparse.Namespace) -> dict:
+    if (args.body is None) == (args.body_file is None):
+        sys.stderr.write("--inbox-reply-draft exige --body ou --body-file (un seul des deux).\n")
+        sys.exit(2)
+    body = args.body if args.body is not None else read_text(args.body_file)
+    if not body.strip():
+        sys.stderr.write("Proposition vide.\n")
+        sys.exit(2)
+    payload = {"type": "inbox_reply_draft", **inbox_target(args.inbox_reply_draft), "reply_draft": body}
+    if args.context:
+        payload["context_summary"] = args.context
+    return payload
+
+
+def reply_status_payload(args: argparse.Namespace) -> dict:
+    if not args.reply_status:
+        sys.stderr.write("--inbox-reply-status exige --reply-status sent|failed.\n")
+        sys.exit(2)
+    payload = {"type": "inbox_reply_status", **inbox_target(args.inbox_reply_status), "status": args.reply_status}
+    if args.error:
+        payload["error"] = args.error
+    if args.revision is not None:
+        payload["revision"] = args.revision
+    return payload
+
+
 def inbox_payload(args: argparse.Namespace) -> dict | None:
-    chosen = [args.inbox_upsert_json, args.inbox_resolve, args.inbox_sync]
+    chosen = [
+        args.inbox_upsert_json,
+        args.inbox_resolve,
+        args.inbox_sync,
+        args.inbox_reply_draft,
+        args.inbox_reply_status,
+    ]
     if sum(value is not None for value in chosen) > 1:
         sys.stderr.write("Une seule action --inbox-* à la fois.\n")
         sys.exit(2)
     if args.pending is not None and args.inbox_sync is None:
         sys.stderr.write("--pending s'utilise avec --inbox-sync.\n")
         sys.exit(2)
+    if args.inbox_reply_draft is None and (args.body_file is not None or args.context is not None):
+        sys.stderr.write("--body-file et --context s'utilisent avec --inbox-reply-draft.\n")
+        sys.exit(2)
+    if args.inbox_reply_status is None and any(v is not None for v in (args.reply_status, args.error, args.revision)):
+        sys.stderr.write("--reply-status, --error et --revision s'utilisent avec --inbox-reply-status.\n")
+        sys.exit(2)
+    if args.inbox_reply_draft is not None:
+        return reply_draft_payload(args)
+    if args.inbox_reply_status is not None:
+        return reply_status_payload(args)
     if args.inbox_upsert_json is not None:
         return {"type": "inbox_upsert", "items": read_items(args.inbox_upsert_json)}
     if args.inbox_resolve is not None:
@@ -239,6 +309,13 @@ def main() -> None:
     parser.add_argument("--inbox-resolve", nargs="+", metavar="CLE", help="messages auxquels Léo a répondu")
     parser.add_argument("--inbox-sync", choices=SOURCES, help="source à resynchroniser avec --pending")
     parser.add_argument("--pending", nargs="*", metavar="CLE", help="clés encore en attente")
+    parser.add_argument("--inbox-reply-draft", metavar="CLE", help="proposition de réponse pour un élément")
+    parser.add_argument("--body-file", metavar="FICHIER", help="texte de la proposition (- pour stdin)")
+    parser.add_argument("--context", help="court contexte de la discussion (600 caractères max)")
+    parser.add_argument("--inbox-reply-status", metavar="CLE", help="résultat de l'envoi d'une réponse")
+    parser.add_argument("--reply-status", choices=("sent", "failed"))
+    parser.add_argument("--error", help="raison d'un échec (300 caractères max)")
+    parser.add_argument("--revision", type=int, help="révision traitée, telle que reçue dans la demande")
     args = parser.parse_args()
 
     inbox = inbox_payload(args)

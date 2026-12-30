@@ -24,7 +24,9 @@ export async function POST(request: Request) {
   if (!worldId) return Response.json({ error: "monde_introuvable" }, { status: 503 });
 
   const changes: Record<string, unknown> =
-    action === "pin" || action === "unpin"
+    action === "dismiss" || action === "restore"
+      ? { needs_reply: action === "restore", triage_override: action === "restore" ? "restored" : "dismissed" }
+      : action === "pin" || action === "unpin"
       ? { pinned: action === "pin" }
       : action === "answered"
         ? { status: "answered", snooze_until: null }

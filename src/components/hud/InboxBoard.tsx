@@ -2,23 +2,41 @@
 
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import * as AvatarPrimitive from "@radix-ui/react-avatar";
-import { Check, Clock, Ellipsis, ExternalLink, Mail, MessageCircle, Pin, PinOff, RefreshCw, X } from "lucide-react";
+import {
+  BellOff,
+  Check,
+  ChevronRight,
+  Clock,
+  Ellipsis,
+  ExternalLink,
+  Mail,
+  MessageCircle,
+  Pin,
+  PinOff,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { agentInitials } from "@/lib/display";
 import {
+  filteredItems,
   inboxCards,
+  REPLY_STATUS_LABEL,
+  sentItems,
   SNOOZE_OPTIONS,
   SOURCE_LABEL,
   waitLabel,
   type InboxCard,
+  type InboxItem,
   type InboxSource,
   type SnoozeOption,
 } from "@/lib/inbox";
 import { loadWorld } from "@/lib/realtime";
 import { useQgStore } from "@/lib/store";
+import { InboxDetail } from "./InboxDetail";
 
-const SNOOZE_LABEL: Record<SnoozeOption, string> = { "2h": "2 h", evening: "Ce soir", tomorrow: "Demain" };
+export const SNOOZE_LABEL: Record<SnoozeOption, string> = { "2h": "2 h", evening: "Ce soir", tomorrow: "Demain" };
 const AVATAR_COLORS = ["#7c3aed", "#0f766e", "#b45309", "#be185d", "#1d4ed8", "#4d7c0f"];
 
 /** Re-renders periodically, so snoozed people come back and wait times stay right. */
@@ -36,7 +54,7 @@ export function useInboxCards(): { cards: InboxCard[]; now: number; loaded: bool
 }
 
 /** Mouse clicks must not keep the focus: Space is the push-to-talk key. */
-function dropFocus(event: MouseEvent<HTMLElement>) {
+export function dropFocus(event: MouseEvent<HTMLElement>) {
   if (event.detail > 0) event.currentTarget.blur();
 }
 
@@ -137,7 +155,7 @@ function SourceFilters({ cards, filter, onChange }: { cards: InboxCard[]; filter
   );
 }
 
-function PersonAvatar({ card }: { card: InboxCard }) {
+export function PersonAvatar({ card }: { card: InboxItem }) {
   const hash = [...card.personName].reduce((sum, char) => sum + char.charCodeAt(0), 0);
   return (
     <span className="relative shrink-0">
@@ -181,22 +199,30 @@ function IconAction({ label, onClick, active, children }: { label: string; onCli
   );
 }
 
-function Row({ card, now }: { card: InboxCard; now: number }) {
+function Row({ card, now, onOpen }: { card: InboxCard; now: number; onOpen: () => void }) {
+  const items = useQgStore((state) => state.inbox);
+  // A person may have several threads: show the first one that has something to tell.
+  const replyStatus = items.find((item) => card.ids.includes(item.id) && item.replyStatus !== "none")?.replyStatus;
   const actOnInbox = useQgStore((state) => state.actOnInbox);
   const [snoozing, setSnoozing] = useState(false);
   const name = card.personName;
 
-  async function act(action: "pin" | "unpin" | "snooze" | "answered", snooze?: SnoozeOption) {
+  async function act(action: "pin" | "unpin" | "snooze" | "answered" | "dismiss", snooze?: SnoozeOption) {
     const ok = await actOnInbox(card.ids, action, snooze);
     if (!ok) toast.error("Action non enregistrée, réessaie.");
     else if (action === "answered") toast.success(`${name} : marqué comme répondu`);
+    else if (action === "dismiss") toast.success(`${name} : rangé dans « Sans réponse nécessaire »`);
     else if (action === "snooze" && snooze) toast.success(`${name} : reporté (${SNOOZE_LABEL[snooze].toLowerCase()})`);
   }
 
   return (
     <li
       data-inbox-row
-      className={`rounded-xl border px-2 py-1.5 ${card.pinned ? "border-[#d6a23e] bg-[#fff4d6]" : "border-black/10 bg-[#fbf8f1]"}`}
+      onClick={(event) => {
+        // The whole card opens the discussion, except its own buttons and links.
+        if (!(event.target as HTMLElement).closest("a, button, [role=menu]")) onOpen();
+      }}
+      className={`cursor-pointer rounded-xl border px-2 py-1.5 ${card.pinned ? "border-[#d6a23e] bg-[#fff4d6]" : "border-black/10 bg-[#fbf8f1]"}`}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !snoozing) return;
         event.stopPropagation();
@@ -230,6 +256,9 @@ function Row({ card, now }: { card: InboxCard; now: number }) {
             <IconAction label="Plus tard" active={snoozing} onClick={() => setSnoozing((open) => !open)}>
               <Clock className="h-4 w-4" />
             </IconAction>
+            <IconAction label="Pas besoin de répondre" onClick={() => void act("dismiss")}>
+              <BellOff className="h-4 w-4" />
+            </IconAction>
             <IconAction label="Répondu" onClick={() => void act("answered")}>
               <Check className="h-5 w-5 text-[#15803d]" />
             </IconAction>
@@ -260,14 +289,73 @@ function Row({ card, now }: { card: InboxCard; now: number }) {
               </button>
             </div>
           ) : (
-            <div className="truncate text-[13px] leading-5 mobile:line-clamp-2 mobile:whitespace-normal mobile:break-words" title={card.subject}>
-              <span className="text-xs font-semibold text-[#92400e]">{waitLabel(card.receivedAt, now)}</span> · {card.subject}
-            </div>
+            <button
+              type="button"
+              aria-label={`Ouvrir la discussion avec ${name} : ${card.subject}`}
+              className="block w-full min-w-0 cursor-pointer truncate text-left mobile:line-clamp-2 mobile:min-h-11 mobile:whitespace-normal mobile:break-words"
+              title={card.subject}
+              onClick={(event) => {
+                dropFocus(event);
+                onOpen();
+              }}
+            >
+              <span className="block truncate text-[13px] leading-5 mobile:line-clamp-2 mobile:whitespace-normal">
+                <span className="text-xs font-semibold text-[#92400e]">{waitLabel(card.receivedAt, now)}</span> · {card.subject}
+              </span>
+              {replyStatus ? (
+                <span className={`block text-[11px] font-medium leading-4 ${replyStatus === "failed" ? "text-[#b91c1c]" : "text-[#1d4ed8]"}`}>
+                  {REPLY_STATUS_LABEL[replyStatus]}
+                </span>
+              ) : null}
+            </button>
           )}
         </div>
       </div>
     </li>
   );
+}
+
+function FoldedSection({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  if (count === 0) return null;
+  return (
+    <div className="mt-1.5">
+      <button
+        type="button"
+        aria-expanded={open}
+        className="flex h-7 w-full items-center gap-1 rounded-lg px-1 text-left font-medium text-[#6b5b4b] hover:bg-black/5 mobile:h-11"
+        onClick={(event) => {
+          dropFocus(event);
+          setOpen(!open);
+        }}
+      >
+        <ChevronRight className={`h-3.5 w-3.5 ${open ? "rotate-90" : ""}`} />
+        <span className="text-xs">
+          {title} ({count})
+        </span>
+      </button>
+      {open ? <ul className="space-y-[3px]">{children}</ul> : null}
+    </div>
+  );
+}
+
+function FoldedRow({ item, note, onOpen, children }: { item: InboxItem; note: string; onOpen: () => void; children?: ReactNode }) {
+  return (
+    <li className="flex items-center gap-2.5 rounded-xl border border-black/10 bg-[#fbf8f1]/70 px-2 py-1.5">
+      <PersonAvatar card={item} />
+      <button type="button" className="min-w-0 flex-1 cursor-pointer text-left mobile:min-h-11" onClick={(event) => { dropFocus(event); onOpen(); }}>
+        <span className="block truncate text-[13px] font-semibold">{item.personName}</span>
+        <span className="block truncate text-xs">{item.subject}</span>
+        <span className="block break-words text-[11px] text-[#7a6651]">{note}</span>
+      </button>
+      {children}
+    </li>
+  );
+}
+
+export function filterReason(item: InboxItem): string {
+  if (item.triageOverride === "dismissed") return "Masqué par toi";
+  return item.triageReason ?? "Filtré par l'agent";
 }
 
 export function InboxBoard({ onClose }: { onClose?: () => void }) {
@@ -276,7 +364,13 @@ export function InboxBoard({ onClose }: { onClose?: () => void }) {
   const refreshInbox = useQgStore((state) => state.refreshInbox);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<Filter>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const items = useQgStore((state) => state.inbox);
+  const actOnInbox = useQgStore((state) => state.actOnInbox);
   if (!loaded) return null;
+  const bySource = (item: InboxItem) => !filter || item.source === filter;
+  const filtered = filteredItems(items).filter(bySource);
+  const sent = sentItems(items).filter(bySource);
   const shown = filter ? cards.filter((card) => card.source === filter) : cards;
   const emptyText = FILTERS.find((entry) => entry.source === filter)?.empty ?? "Personne n'attend ta réponse";
 
@@ -291,6 +385,12 @@ export function InboxBoard({ onClose }: { onClose?: () => void }) {
     }
     // Short lock, so repeated clicks do not stack instructions for Hector.
     window.setTimeout(() => setBusy(false), 4000);
+  }
+
+  async function restore(item: InboxItem) {
+    const ok = await actOnInbox([item.id], "restore");
+    if (ok) toast.success(`${item.personName} : restauré`);
+    else toast.error("Action non enregistrée, réessaie.");
   }
 
   return (
@@ -325,15 +425,41 @@ export function InboxBoard({ onClose }: { onClose?: () => void }) {
         ) : null}
       </header>
       <SourceFilters cards={cards} filter={filter} onChange={setFilter} />
-      {shown.length === 0 ? (
-        <p className="px-2 py-4 text-center text-xs text-[#6b5b4b]">{emptyText}</p>
-      ) : (
-        <ul className="min-h-0 space-y-[3px] overflow-y-auto overscroll-contain pr-0.5 mobile:flex-1">
-          {shown.map((card) => (
-            <Row key={card.id} card={card} now={now} />
+      <div className="min-h-0 overflow-y-auto overscroll-contain pr-0.5 mobile:flex-1">
+        {shown.length === 0 ? (
+          <p className="px-2 py-4 text-center text-xs text-[#6b5b4b]">{emptyText}</p>
+        ) : (
+          <ul className="space-y-[3px]">
+            {shown.map((card) => (
+              <Row key={card.id} card={card} now={now} onOpen={() => setOpenId(card.id)} />
+            ))}
+          </ul>
+        )}
+        <FoldedSection title="Sans réponse nécessaire" count={filtered.length}>
+          {filtered.map((item) => (
+            <FoldedRow key={item.id} item={item} note={filterReason(item)} onOpen={() => setOpenId(item.id)}>
+              <button
+                type="button"
+                className="h-7 shrink-0 rounded-lg border border-black/15 bg-white px-2 font-medium hover:bg-[#efe6d4] mobile:h-11 mobile:px-3"
+                onClick={(event) => {
+                  dropFocus(event);
+                  void restore(item);
+                }}
+              >
+                <span className="text-xs">Restaurer</span>
+              </button>
+            </FoldedRow>
           ))}
-        </ul>
-      )}
+        </FoldedSection>
+        <FoldedSection title="Réponses envoyées (24 h)" count={sent.length}>
+          {sent.map((item) => (
+            <FoldedRow key={item.id} item={item} note="Envoyée" onOpen={() => setOpenId(item.id)} />
+          ))}
+        </FoldedSection>
+      </div>
+      {openId ? (
+        <InboxDetail key={openId} itemId={openId} ids={cards.find((card) => card.ids.includes(openId))?.ids ?? [openId]} now={now} onSelect={setOpenId} onClose={() => setOpenId(null)} />
+      ) : null}
     </section>
   );
 }

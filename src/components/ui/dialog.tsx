@@ -9,7 +9,12 @@ export function Dialog({ ...props }: ComponentProps<typeof DialogPrimitive.Root>
   return <DialogPrimitive.Root {...props} />;
 }
 
-export function DialogContent({ className, children, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
+export function DialogContent({
+  className,
+  closeClassName,
+  children,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Content> & { closeClassName?: string }) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
@@ -25,7 +30,10 @@ export function DialogContent({ className, children, ...props }: ComponentProps<
         {children}
         <DialogPrimitive.Close
           aria-label="Fermer"
-          className="absolute right-3 top-3 rounded-md p-1 text-[#93a4bd] hover:bg-white/8 hover:text-white mobile:right-2 mobile:flex mobile:h-11 mobile:w-11 mobile:items-center mobile:justify-center mobile:rounded-full mobile:bg-white/10 mobile:text-white"
+          className={cn(
+            "absolute right-3 top-3 rounded-md p-1 text-[#93a4bd] hover:bg-white/8 hover:text-white mobile:right-2 mobile:flex mobile:h-11 mobile:w-11 mobile:items-center mobile:justify-center mobile:rounded-full mobile:bg-white/10 mobile:text-white",
+            closeClassName,
+          )}
         >
           <X className="h-4 w-4 mobile:h-5 mobile:w-5" />
           <span className="sr-only">Fermer</span>

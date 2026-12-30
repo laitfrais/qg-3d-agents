@@ -6,8 +6,29 @@ export type InboxSource = (typeof INBOX_SOURCES)[number];
 export const SNOOZE_OPTIONS = ["2h", "evening", "tomorrow"] as const;
 export type SnoozeOption = (typeof SNOOZE_OPTIONS)[number];
 
-export const INBOX_ACTIONS = ["pin", "unpin", "snooze", "unsnooze", "answered"] as const;
+export const INBOX_ACTIONS = ["pin", "unpin", "snooze", "unsnooze", "answered", "dismiss", "restore"] as const;
 export type InboxAction = (typeof INBOX_ACTIONS)[number];
+
+export const REPLY_STATUSES = ["none", "generating", "revising", "ready", "validated", "sent", "failed"] as const;
+export type ReplyStatus = (typeof REPLY_STATUSES)[number];
+
+export const REPLY_ACTIONS = ["generate", "revise", "approve"] as const;
+export type ReplyAction = (typeof REPLY_ACTIONS)[number];
+
+export const REPLY_MAX_DRAFT = 4000;
+export const REPLY_MAX_INSTRUCTION = 1000;
+/** Au-delà, une génération ou une révision sans réponse peut être relancée. */
+export const REPLY_STALE_MS = 10 * 60_000;
+
+export const REPLY_STATUS_LABEL: Record<ReplyStatus, string> = {
+  none: "Pas de proposition",
+  generating: "Génération en cours",
+  revising: "Révision en cours",
+  ready: "Proposition prête",
+  validated: "Validée, envoi en attente",
+  sent: "Envoyée",
+  failed: "Échec",
+};
 
 export type InboxItem = {
   id: string;
@@ -21,6 +42,16 @@ export type InboxItem = {
   status: "pending" | "answered" | "snoozed";
   snoozeUntil: string | null;
   pinned: boolean;
+  contextSummary: string | null;
+  replyDraft: string | null;
+  replyRevision: number;
+  replyStatus: ReplyStatus;
+  replyError: string | null;
+  replyRequestedAt: string | null;
+  replySentAt: string | null;
+  needsReply: boolean;
+  triageReason: string | null;
+  triageOverride: "dismissed" | "restored" | null;
 };
 
 /** One card per person (and per source): their threads stay together. */
@@ -49,6 +80,16 @@ export function mapInboxRow(row: Record<string, unknown>): InboxItem {
     status: status === "answered" || status === "snoozed" ? status : "pending",
     snoozeUntil: row.snooze_until ? String(row.snooze_until) : null,
     pinned: Boolean(row.pinned),
+    contextSummary: row.context_summary ? String(row.context_summary) : null,
+    replyDraft: row.reply_draft ? String(row.reply_draft) : null,
+    replyRevision: Number(row.reply_revision ?? 0),
+    replyStatus: REPLY_STATUSES.find((value) => value === row.reply_status) ?? "none",
+    replyError: row.reply_error ? String(row.reply_error) : null,
+    replyRequestedAt: row.reply_requested_at ? String(row.reply_requested_at) : null,
+    replySentAt: row.reply_sent_at ? String(row.reply_sent_at) : null,
+    needsReply: row.needs_reply !== false,
+    triageReason: row.triage_reason ? String(row.triage_reason) : null,
+    triageOverride: row.triage_override === "dismissed" || row.triage_override === "restored" ? row.triage_override : null,
   };
 }
 
@@ -57,7 +98,7 @@ export function httpUrl(value: unknown): string | null {
 }
 
 export function isInboxVisible(item: InboxItem, now: number): boolean {
-  if (item.status === "answered") return false;
+  if (item.status === "answered" || !item.needsReply) return false;
   if (item.status !== "snoozed" || !item.snoozeUntil) return true;
   return new Date(item.snoozeUntil).getTime() <= now;
 }
@@ -137,8 +178,110 @@ export function snoozeUntil(option: SnoozeOption, now = Date.now()): string {
 export function applyInboxAction(item: InboxItem, action: InboxAction, snooze?: SnoozeOption): InboxItem {
   if (action === "pin") return { ...item, pinned: true };
   if (action === "unpin") return { ...item, pinned: false };
+  if (action === "dismiss") return { ...item, needsReply: false, triageOverride: "dismissed" };
+  if (action === "restore") return { ...item, needsReply: true, triageOverride: "restored" };
   if (action === "answered") return { ...item, status: "answered", snoozeUntil: null };
   if (item.status === "answered") return item;
   if (action === "unsnooze") return { ...item, status: "pending", snoozeUntil: null };
   return { ...item, status: "snoozed", snoozeUntil: snoozeUntil(snooze ?? "2h") };
+}
+
+/** « Sans réponse nécessaire » : filtrés par l'agent ou masqués par Léo, les plus récents d'abord. */
+export function filteredItems(items: InboxItem[]): InboxItem[] {
+  return items
+    .filter((item) => !item.needsReply && item.status !== "answered")
+    .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
+}
+
+export function sentItems(items: InboxItem[]): InboxItem[] {
+  return items
+    .filter((item) => item.replyStatus === "sent")
+    .sort((a, b) => Date.parse(b.replySentAt ?? b.receivedAt) - Date.parse(a.replySentAt ?? a.receivedAt));
+}
+
+export function replyIsStale(item: InboxItem, now: number): boolean {
+  if (item.replyStatus !== "generating" && item.replyStatus !== "revising") return false;
+  return !item.replyRequestedAt || now - Date.parse(item.replyRequestedAt) >= REPLY_STALE_MS;
+}
+
+export type ReplyError =
+  | "deja_envoyee"
+  | "deja_validee"
+  | "en_cours"
+  | "plus_en_attente"
+  | "revision_perimee"
+  | "texte_invalide"
+  | "consigne_invalide";
+
+export const REPLY_ERROR_LABEL: Record<ReplyError | "donnee_sensible" | "conflit", string> = {
+  deja_envoyee: "Cette réponse a déjà été envoyée.",
+  deja_validee: "Déjà validée : l'envoi est en attente.",
+  en_cours: "Une proposition est en préparation.",
+  plus_en_attente: "Cette discussion n'attend plus de réponse.",
+  revision_perimee: "Une version plus récente existe : relis-la avant de continuer.",
+  texte_invalide: "Le texte est vide ou dépasse 4000 caractères.",
+  consigne_invalide: "Écris ou dicte une consigne (1000 caractères max).",
+  donnee_sensible: "Donnée sensible détectée (IBAN, carte, mot de passe ou note) : retire-la.",
+  conflit: "La discussion vient de changer, réessaie.",
+};
+
+/** Why an action cannot start in the current state (double validation, running request...). */
+export function replyBlocker(item: InboxItem, action: ReplyAction, now: number): ReplyError | null {
+  if (item.replyStatus === "sent") return "deja_envoyee";
+  if (item.status === "answered" || !item.needsReply) return "plus_en_attente";
+  if (item.replyStatus === "validated") return "deja_validee";
+  const pending = item.replyStatus === "generating" || item.replyStatus === "revising";
+  // A silent request may be asked again, but never validated over: its draft could still arrive.
+  if (pending && (action === "approve" || !replyIsStale(item, now))) return "en_cours";
+  return null;
+}
+
+export type ReplyRequest = { action: ReplyAction; revision: number; text?: string; instruction?: string };
+
+export function checkReplyRequest(item: InboxItem, request: ReplyRequest, now: number): ReplyError | null {
+  const blocked = replyBlocker(item, request.action, now);
+  if (blocked) return blocked;
+  if (request.revision !== item.replyRevision) return "revision_perimee";
+  const text = request.text ?? "";
+  if (text.length > REPLY_MAX_DRAFT || (request.action === "approve" && !text.trim())) return "texte_invalide";
+  if (request.action === "revise") {
+    const instruction = (request.instruction ?? "").trim();
+    if (!instruction || instruction.length > REPLY_MAX_INSTRUCTION) return "consigne_invalide";
+  }
+  return null;
+}
+
+/** Local state after an accepted request, identical to what the server writes. */
+export function applyReplyRequest(item: InboxItem, request: ReplyRequest, now: number): InboxItem {
+  const text = request.text?.trim() ? request.text : item.replyDraft;
+  if (request.action === "approve") return { ...item, replyDraft: text, replyStatus: "validated", replyError: null };
+  return {
+    ...item,
+    replyDraft: text,
+    replyStatus: request.action === "generate" ? "generating" : "revising",
+    replyError: null,
+    replyRequestedAt: new Date(now).toISOString(),
+  };
+}
+
+const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
+
+/**
+ * Body of the leo_messages row read by the 5-minute relay. One « key: value » per line;
+ * the multi-line block (approved_text or current_draft) is always last and runs to the end.
+ */
+export function formatReplyMessage(item: InboxItem, request: ReplyRequest): string {
+  const lines = [
+    `[INBOX_REPLY:${request.action}]`,
+    `inbox_item_id: ${item.id}`,
+    `external_key: ${item.externalKey}`,
+    `source: ${item.source}`,
+    `person_name: ${oneLine(item.personName)}`,
+    `subject: ${oneLine(item.subject)}`,
+    `revision: ${request.revision}`,
+  ];
+  if (request.action === "revise") lines.push(`instruction: ${oneLine(request.instruction ?? "")}`);
+  if (request.action === "approve") lines.push("approved_text:", request.text ?? "");
+  else if (request.action === "revise") lines.push("current_draft:", request.text?.trim() ? request.text : (item.replyDraft ?? ""));
+  return lines.join("\n");
 }

@@ -29,11 +29,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const GROK_BOT_ID = "70db99e2-8381-45a5-8a2c-166aba0f54ec";
 const HECTOR_ID = "e8647bea-acaa-48eb-b05f-8ce95ced5caa";
 const INBOX_WRITERS = new Set([HECTOR_ID, "70db99e2-8381-45a5-8a2c-166aba0f54ec"]);
-const INBOX_TYPES = new Set(["inbox_upsert", "inbox_resolve", "inbox_sync"]);
+const INBOX_TYPES = new Set(["inbox_upsert", "inbox_resolve", "inbox_sync", "inbox_reply_draft", "inbox_reply_status"]);
 const INBOX_KEYS: Record<string, Set<string>> = {
   inbox_upsert: new Set(["type", "items"]),
   inbox_resolve: new Set(["type", "external_keys"]),
   inbox_sync: new Set(["type", "source", "pending_keys"]),
+  inbox_reply_draft: new Set(["type", "external_key", "inbox_item_id", "reply_draft", "context_summary"]),
+  inbox_reply_status: new Set(["type", "external_key", "inbox_item_id", "status", "error", "revision"]),
 };
 const INBOX_ITEM_KEYS = new Set([
   "source",
@@ -43,6 +45,10 @@ const INBOX_ITEM_KEYS = new Set([
   "subject",
   "permalink",
   "received_at",
+  "context_summary",
+  "reply_draft",
+  "needs_reply",
+  "triage_reason",
 ]);
 const INBOX_SOURCES = new Set(["slack", "discord", "mail", "whatsapp", "autre"]);
 const EXTERNAL_KEY = /^[A-Za-z0-9._:\/#@=+-]{1,200}$/;
@@ -136,12 +142,26 @@ type InboxEntry = {
   subject: string;
   permalink: string | null;
   received_at: string;
+  context_summary?: string;
+  reply_draft?: string;
+  needs_reply?: boolean;
+  triage_reason?: string;
 };
+
+type InboxTarget = { externalKey: string } | { itemId: string };
 
 type InboxCommand =
   | { type: "inbox_upsert"; items: InboxEntry[] }
   | { type: "inbox_resolve"; externalKeys: string[] }
-  | { type: "inbox_sync"; source: string; pendingKeys: string[] };
+  | { type: "inbox_sync"; source: string; pendingKeys: string[] }
+  | { type: "inbox_reply_draft"; target: InboxTarget; replyDraft: string; contextSummary: string | null }
+  | {
+      type: "inbox_reply_status";
+      target: InboxTarget;
+      status: "sent" | "failed";
+      failure: string | null;
+      revision: number | null;
+    };
 
 function parseInboxUrl(value: unknown): { ok: true; link: string | null } | { ok: false; error: string } {
   if (value == null || value === "") return { ok: true, link: null };
@@ -166,6 +186,29 @@ function parseKeys(value: unknown, allowEmpty: boolean): string[] | null {
   return [...new Set(value as string[])];
 }
 
+/** Texte libre facultatif : undefined = absent. */
+function parseText(
+  value: unknown,
+  max: number,
+  error: string,
+): { ok: true; text: string | undefined } | { ok: false; error: string } {
+  if (value == null || value === "") return { ok: true, text: undefined };
+  if (typeof value !== "string") return { ok: false, error };
+  const text = value.replace(/\r\n?/g, "\n").trim();
+  if ([...text].length > max) return { ok: false, error };
+  if (sensitive(text)) return { ok: false, error: "donnee_sensible" };
+  return { ok: true, text: text || undefined };
+}
+
+/** inbox_reply_draft et inbox_reply_status désignent l'élément par external_key ou inbox_item_id. */
+function parseTarget(record: Record<string, unknown>): InboxTarget | null {
+  const key = record.external_key;
+  const id = record.inbox_item_id;
+  if (key != null && id == null) return typeof key === "string" && EXTERNAL_KEY.test(key) ? { externalKey: key } : null;
+  if (id != null && key == null) return typeof id === "string" && UUID.test(id) ? { itemId: id } : null;
+  return null;
+}
+
 function parseInboxEntry(value: unknown): { ok: true; entry: InboxEntry } | { ok: false; error: string } {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "element_invalide" };
   const item = value as Record<string, unknown>;
@@ -188,6 +231,17 @@ function parseInboxEntry(value: unknown): { ok: true; entry: InboxEntry } | { ok
   const received = typeof item.received_at === "string" ? item.received_at : "";
   const time = Date.parse(received);
   if (!ISO_DATE.test(received) || !Number.isFinite(time)) return { ok: false, error: "date_invalide" };
+  const context = parseText(item.context_summary, 600, "contexte_invalide");
+  if (!context.ok) return context;
+  const draft = parseText(item.reply_draft, 4000, "proposition_invalide");
+  if (!draft.ok) return draft;
+  const reason = parseText(
+    typeof item.triage_reason === "string" ? item.triage_reason.replace(/\s+/g, " ") : item.triage_reason,
+    160,
+    "raison_invalide",
+  );
+  if (!reason.ok) return reason;
+  if (item.needs_reply != null && typeof item.needs_reply !== "boolean") return { ok: false, error: "triage_invalide" };
   return {
     ok: true,
     entry: {
@@ -198,9 +252,99 @@ function parseInboxEntry(value: unknown): { ok: true; entry: InboxEntry } | { ok
       subject,
       permalink: permalink.link,
       received_at: new Date(time).toISOString(),
+      ...(context.text === undefined ? {} : { context_summary: context.text }),
+      ...(draft.text === undefined ? {} : { reply_draft: draft.text }),
+      ...(typeof item.needs_reply === "boolean" ? { needs_reply: item.needs_reply } : {}),
+      ...(reason.text === undefined ? {} : { triage_reason: reason.text }),
     },
   };
 }
+
+/* --- Triage et propositions (bloc identique dans src/lib/ingest-validate.ts et la fonction ingest) --- */
+
+const ACK_REASON = "Simple accusé de réception";
+const ACK_PHRASES = new Set(
+  [
+    "top", "top merci", "parfait", "parfait merci", "super", "super merci", "nickel", "nickel merci",
+    "merci", "merci beaucoup", "merci a toi", "merci pour tout", "ok merci", "ok parfait", "ok super",
+    "d accord merci", "c est note", "bien note", "bien recu", "bien recu merci", "ca marche",
+    "ca marche merci", "genial merci",
+  ],
+);
+
+/** Volontairement étroit : le texte entier doit être un accusé de réception connu, sans question. */
+function isPureAcknowledgement(text: string): boolean {
+  if (text.includes("?")) return false;
+  const plain = text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  return ACK_PHRASES.has(plain);
+}
+
+type StoredItem = Record<string, unknown> | undefined;
+
+/** Un nouveau message rouvre une discussion répondue. */
+function reopens(old: StoredItem, receivedAt: string): boolean {
+  return old?.status === "answered" && Date.parse(receivedAt) > Date.parse(String(old.received_at));
+}
+
+/** Colonnes de triage à écrire, ou null. Le choix de Léo (triage_override) n'est jamais touché. */
+function triagePatch(old: StoredItem, item: InboxEntry): Record<string, unknown> | null {
+  if (old?.triage_override) return null;
+  if (item.needs_reply !== undefined) {
+    return { needs_reply: item.needs_reply, triage_reason: item.needs_reply ? null : (item.triage_reason ?? null) };
+  }
+  // Sans avis de l'agent : seul un premier message, ou un nouveau sur une discussion close ou
+  // déjà filtrée, est examiné. Un « merci » ne masque pas une question encore ouverte.
+  const newer = old && Date.parse(item.received_at) > Date.parse(String(old.received_at));
+  if (old && !(newer && (old.status === "answered" || old.needs_reply === false))) {
+    return item.triage_reason !== undefined ? { triage_reason: item.triage_reason } : null;
+  }
+  const ack = isPureAcknowledgement(item.subject);
+  if (!old && !ack && item.triage_reason === undefined) return null;
+  return { needs_reply: !ack, triage_reason: ack ? ACK_REASON : (item.triage_reason ?? null) };
+}
+
+/** Colonnes d'une proposition reçue avec inbox_upsert, ou null si elle n'apporte rien. */
+function upsertDraftPatch(old: StoredItem, item: InboxEntry): Record<string, unknown> | null {
+  if (!item.reply_draft || item.reply_draft === old?.reply_agent_draft) return null;
+  // Un texte validé ou envoyé ne bouge pas sur une simple resynchronisation.
+  const locked = old?.reply_status === "validated" || old?.reply_status === "sent";
+  if (locked && !reopens(old, item.received_at)) return null;
+  return draftColumns(old, item.reply_draft);
+}
+
+function draftColumns(old: StoredItem, draft: string): Record<string, unknown> {
+  return {
+    reply_draft: draft,
+    reply_agent_draft: draft,
+    reply_revision: Number(old?.reply_revision ?? 0) + 1,
+    reply_status: "ready",
+    reply_error: null,
+    reply_requested_at: null,
+  };
+}
+
+/** Nouveau message après une réponse : l'ancienne proposition ne vaut plus. */
+function reopenColumns(old: StoredItem): Record<string, unknown> {
+  return {
+    status: "pending",
+    snooze_until: null,
+    context_summary: null,
+    reply_draft: null,
+    reply_revision: Number(old?.reply_revision ?? 0) + 1,
+    reply_status: "none",
+    reply_error: null,
+    reply_requested_at: null,
+    reply_validated_at: null,
+    reply_sent_at: null,
+  };
+}
+
+/* --- Fin du bloc triage et propositions --- */
 
 function parseInbox(record: Record<string, unknown>): { ok: true; command: InboxCommand } | { ok: false; error: string } {
   const type = String(record.type ?? "");
@@ -219,6 +363,29 @@ function parseInbox(record: Record<string, unknown>): { ok: true; command: Inbox
     return pendingKeys
       ? { ok: true, command: { type, source, pendingKeys } }
       : { ok: false, error: "cle_invalide" };
+  }
+  if (type === "inbox_reply_draft") {
+    const target = parseTarget(record);
+    if (!target) return { ok: false, error: "cle_invalide" };
+    const draft = parseText(record.reply_draft, 4000, "proposition_invalide");
+    if (!draft.ok) return draft;
+    if (!draft.text) return { ok: false, error: "proposition_invalide" };
+    const context = parseText(record.context_summary, 600, "contexte_invalide");
+    if (!context.ok) return context;
+    return { ok: true, command: { type, target, replyDraft: draft.text, contextSummary: context.text ?? null } };
+  }
+  if (type === "inbox_reply_status") {
+    const target = parseTarget(record);
+    if (!target) return { ok: false, error: "cle_invalide" };
+    const status = record.status;
+    if (status !== "sent" && status !== "failed") return { ok: false, error: "statut_invalide" };
+    const failure = parseText(record.error, 300, "erreur_invalide");
+    if (!failure.ok) return failure;
+    const revision = record.revision ?? null;
+    if (revision !== null && (typeof revision !== "number" || !Number.isInteger(revision) || revision < 0)) {
+      return { ok: false, error: "revision_invalide" };
+    }
+    return { ok: true, command: { type, target, status, failure: failure.text ?? null, revision } };
   }
   const raw = record.items;
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > INBOX_MAX_ITEMS) {
@@ -251,7 +418,10 @@ async function applyInbox(
   worldId: string,
   command: InboxCommand,
   now: string,
-): Promise<{ ok: boolean; count: number }> {
+): Promise<{ ok: boolean; count: number; missing?: boolean; ignored?: string }> {
+  if (command.type === "inbox_reply_draft" || command.type === "inbox_reply_status") {
+    return applyInboxReply(supabase, worldId, command, now);
+  }
   const answered = { status: "answered", snooze_until: null, updated_at: now };
   const failed = { ok: false, count: 0 };
 
@@ -270,14 +440,17 @@ async function applyInbox(
     // Filtered here rather than in the query: keys may contain any allowed punctuation.
     const { data: open, error } = await supabase
       .from("inbox_items")
-      .select("id, external_key")
+      .select("id, external_key, triage_override")
       .eq("world_id", worldId)
       .eq("source", command.source)
       .in("status", ["pending", "snoozed"])
       .limit(1000);
     if (error) return failed;
     const waiting = new Set(command.pendingKeys);
-    const ids = ((open ?? []) as Row[]).filter((row) => !waiting.has(String(row.external_key))).map((row) => row.id);
+    // Un élément restauré par Léo reste affiché : seul inbox_resolve (ou Léo) le ferme.
+    const ids = ((open ?? []) as Row[])
+      .filter((row) => row.triage_override !== "restored" && !waiting.has(String(row.external_key)))
+      .map((row) => row.id);
     for (let i = 0; i < ids.length; i += 100) {
       const { error: writeError } = await supabase.from("inbox_items").update(answered).in("id", ids.slice(i, i + 100));
       if (writeError) return failed;
@@ -288,13 +461,19 @@ async function applyInbox(
   const keys = command.items.map((item) => item.external_key);
   const { data: existing, error: readError } = await supabase
     .from("inbox_items")
-    .select("external_key, status, received_at, avatar_url, permalink")
+    .select("*")
     .eq("world_id", worldId)
     .in("external_key", keys);
   if (readError) return failed;
   const known = new Map(((existing ?? []) as Row[]).map((row) => [String(row.external_key), row]));
   const reopen: string[] = [];
-  const rows = command.items.map((item) => {
+  const rows = command.items.map((entry) => {
+    // Triage et proposition sont écrits à part, avec leurs gardes (voir plus bas).
+    const item: InboxEntry = { ...entry };
+    delete item.context_summary;
+    delete item.reply_draft;
+    delete item.needs_reply;
+    delete item.triage_reason;
     const old = known.get(item.external_key);
     let receivedAt = item.received_at;
     if (old?.status === "answered") {
@@ -312,16 +491,99 @@ async function applyInbox(
   });
   const { error } = await supabase.from("inbox_items").upsert(rows, { onConflict: "world_id,external_key" });
   if (error) return failed;
-  if (reopen.length > 0) {
-    const { error: reopenError } = await supabase
-      .from("inbox_items")
-      .update({ status: "pending", snooze_until: null })
-      .eq("world_id", worldId)
-      .in("external_key", reopen)
-      .eq("status", "answered");
-    if (reopenError) return failed;
+
+  // L'upsert n'écrit jamais ces colonnes : un clic de Léo entre la lecture et l'écriture est conservé.
+  const reopened = new Set(reopen);
+  for (const item of command.items) {
+    const old = known.get(item.external_key);
+    const update = (values: Row) =>
+      supabase
+        .from("inbox_items")
+        .update({ ...values, updated_at: now })
+        .eq("world_id", worldId)
+        .eq("external_key", item.external_key);
+    if (reopened.has(item.external_key)) {
+      const { error: reopenError } = await update(reopenColumns(old)).eq("status", "answered");
+      if (reopenError) return failed;
+    }
+    const triage = triagePatch(old, item);
+    if (triage) {
+      const { error: triageError } = await update(triage).is("triage_override", null);
+      if (triageError) return failed;
+    }
+    if (item.context_summary !== undefined) {
+      const { error: contextError } = await update({ context_summary: item.context_summary });
+      if (contextError) return failed;
+    }
+    const draft = upsertDraftPatch(old, item);
+    if (draft) {
+      let query;
+      if (reopened.has(item.external_key)) {
+        query = update({ ...draft, reply_revision: Number(old?.reply_revision ?? 0) + 2 });
+      } else {
+        query = update(draft)
+          .eq("reply_revision", Number(old?.reply_revision ?? 0))
+          .neq("reply_status", "validated")
+          .neq("reply_status", "sent");
+      }
+      const { error: draftError } = await query;
+      if (draftError) return failed;
+    }
   }
   return { ok: true, count: rows.length };
+}
+
+async function applyInboxReply(
+  // deno-lint-ignore no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  worldId: string,
+  command: Extract<InboxCommand, { type: "inbox_reply_draft" | "inbox_reply_status" }>,
+  now: string,
+): Promise<{ ok: boolean; count: number; missing?: boolean; ignored?: string }> {
+  const failed = { ok: false, count: 0 };
+  const [column, value] =
+    "itemId" in command.target ? ["id", command.target.itemId] : ["external_key", command.target.externalKey];
+  // Deux essais : la révision lue peut avoir avancé entre la lecture et l'écriture.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { data: old, error: readError } = await supabase
+      .from("inbox_items")
+      .select("*")
+      .eq("world_id", worldId)
+      .eq(column, value)
+      .maybeSingle();
+    if (readError) return failed;
+    if (!old) return { ok: true, count: 0, missing: true };
+    if (old.reply_status === "sent") return { ok: true, count: 0, ignored: "deja_envoyee" };
+    let changes: Row;
+    if (command.type === "inbox_reply_draft") {
+      if (old.reply_status === "validated") return { ok: true, count: 0, ignored: "deja_validee" };
+      changes = draftColumns(old, command.replyDraft);
+      if (command.contextSummary !== null) changes.context_summary = command.contextSummary;
+    } else if (command.status === "sent") {
+      // Même pour une révision dépassée : un message est parti, il ne doit pas repartir.
+      changes = { reply_status: "sent", reply_sent_at: now, reply_error: null, status: "answered", snooze_until: null };
+    } else {
+      if (command.revision !== null && command.revision !== Number(old.reply_revision ?? 0)) {
+        return { ok: true, count: 0, ignored: "revision_perimee" };
+      }
+      changes = { reply_status: "failed", reply_error: command.failure ?? "Échec signalé par l'agent." };
+    }
+    let updateQuery = supabase
+      .from("inbox_items")
+      .update({ ...changes, updated_at: now })
+      .eq("world_id", worldId)
+      .eq("id", old.id)
+      .eq("reply_revision", Number(old.reply_revision ?? 0))
+      .neq("reply_status", "sent");
+    if (command.type === "inbox_reply_draft") {
+      updateQuery = updateQuery.neq("reply_status", "validated");
+    }
+    const { data, error } = await updateQuery.select("id");
+    if (error) return failed;
+    if (data?.length) return { ok: true, count: 1 };
+  }
+  return failed;
 }
 
 /* --- Chat : réponses avec pièces jointes --- */
@@ -1162,8 +1424,9 @@ Deno.serve(async (request) => {
     if (!parsed.ok) return json({ error: parsed.error }, 400);
     const result = await applyInbox(supabase, tokenRow.world_id, parsed.command, observedAt);
     if (!result.ok) return json({ error: "write_failed" }, 500);
+    if (result.missing) return json({ error: "introuvable" }, 404);
     await supabase.from("agent_tokens").update({ last_used_at: observedAt }).eq("id", tokenRow.id);
-    return json({ ok: true, count: result.count });
+    return json({ ok: true, count: result.count, ...(result.ignored ? { ignored: result.ignored } : {}) });
   }
 
   if (record.type === "validation") {

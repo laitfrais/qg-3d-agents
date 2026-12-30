@@ -33,11 +33,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 const HECTOR_ID = "e8647bea-acaa-48eb-b05f-8ce95ced5caa";
 const INBOX_WRITERS = new Set([HECTOR_ID, "70db99e2-8381-45a5-8a2c-166aba0f54ec"]);
-const INBOX_TYPES = new Set(["inbox_upsert", "inbox_resolve", "inbox_sync"]);
+const INBOX_TYPES = new Set(["inbox_upsert", "inbox_resolve", "inbox_sync", "inbox_reply_draft", "inbox_reply_status"]);
 const INBOX_KEYS: Record<string, Set<string>> = {
   inbox_upsert: new Set(["type", "items"]),
   inbox_resolve: new Set(["type", "external_keys"]),
   inbox_sync: new Set(["type", "source", "pending_keys"]),
+  inbox_reply_draft: new Set(["type", "external_key", "inbox_item_id", "reply_draft", "context_summary"]),
+  inbox_reply_status: new Set(["type", "external_key", "inbox_item_id", "status", "error", "revision"]),
 };
 const INBOX_ITEM_KEYS = new Set([
   "source",
@@ -47,6 +49,10 @@ const INBOX_ITEM_KEYS = new Set([
   "subject",
   "permalink",
   "received_at",
+  "context_summary",
+  "reply_draft",
+  "needs_reply",
+  "triage_reason",
 ]);
 const INBOX_SOURCES = new Set(["slack", "discord", "mail", "whatsapp", "autre"]);
 const EXTERNAL_KEY = /^[A-Za-z0-9._:\/#@=+-]{1,200}$/;
@@ -83,7 +89,7 @@ export type IngestValidation =
   | { ok: true; report: IngestReport }
   | { ok: false; error: string };
 
-function sensitive(value: string): boolean {
+export function sensitive(value: string): boolean {
   return SENSITIVE_TEXT.some((pattern) => pattern.test(value));
 }
 
@@ -195,12 +201,26 @@ export type InboxEntry = {
   subject: string;
   permalink: string | null;
   received_at: string;
+  context_summary?: string;
+  reply_draft?: string;
+  needs_reply?: boolean;
+  triage_reason?: string;
 };
+
+export type InboxTarget = { externalKey: string } | { itemId: string };
 
 export type InboxCommand =
   | { type: "inbox_upsert"; items: InboxEntry[] }
   | { type: "inbox_resolve"; externalKeys: string[] }
-  | { type: "inbox_sync"; source: string; pendingKeys: string[] };
+  | { type: "inbox_sync"; source: string; pendingKeys: string[] }
+  | { type: "inbox_reply_draft"; target: InboxTarget; replyDraft: string; contextSummary: string | null }
+  | {
+      type: "inbox_reply_status";
+      target: InboxTarget;
+      status: "sent" | "failed";
+      failure: string | null;
+      revision: number | null;
+    };
 
 function parseInboxUrl(value: unknown): { ok: true; link: string | null } | { ok: false; error: string } {
   if (value == null || value === "") return { ok: true, link: null };
@@ -225,6 +245,29 @@ function parseKeys(value: unknown, allowEmpty: boolean): string[] | null {
   return [...new Set(value as string[])];
 }
 
+/** Texte libre facultatif : undefined = absent. */
+function parseText(
+  value: unknown,
+  max: number,
+  error: string,
+): { ok: true; text: string | undefined } | { ok: false; error: string } {
+  if (value == null || value === "") return { ok: true, text: undefined };
+  if (typeof value !== "string") return { ok: false, error };
+  const text = value.replace(/\r\n?/g, "\n").trim();
+  if ([...text].length > max) return { ok: false, error };
+  if (sensitive(text)) return { ok: false, error: "donnee_sensible" };
+  return { ok: true, text: text || undefined };
+}
+
+/** inbox_reply_draft et inbox_reply_status désignent l'élément par external_key ou inbox_item_id. */
+function parseTarget(record: Record<string, unknown>): InboxTarget | null {
+  const key = record.external_key;
+  const id = record.inbox_item_id;
+  if (key != null && id == null) return typeof key === "string" && EXTERNAL_KEY.test(key) ? { externalKey: key } : null;
+  if (id != null && key == null) return typeof id === "string" && UUID.test(id) ? { itemId: id } : null;
+  return null;
+}
+
 function parseInboxEntry(value: unknown): { ok: true; entry: InboxEntry } | { ok: false; error: string } {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "element_invalide" };
   const item = value as Record<string, unknown>;
@@ -247,6 +290,17 @@ function parseInboxEntry(value: unknown): { ok: true; entry: InboxEntry } | { ok
   const received = typeof item.received_at === "string" ? item.received_at : "";
   const time = Date.parse(received);
   if (!ISO_DATE.test(received) || !Number.isFinite(time)) return { ok: false, error: "date_invalide" };
+  const context = parseText(item.context_summary, 600, "contexte_invalide");
+  if (!context.ok) return context;
+  const draft = parseText(item.reply_draft, 4000, "proposition_invalide");
+  if (!draft.ok) return draft;
+  const reason = parseText(
+    typeof item.triage_reason === "string" ? item.triage_reason.replace(/\s+/g, " ") : item.triage_reason,
+    160,
+    "raison_invalide",
+  );
+  if (!reason.ok) return reason;
+  if (item.needs_reply != null && typeof item.needs_reply !== "boolean") return { ok: false, error: "triage_invalide" };
   return {
     ok: true,
     entry: {
@@ -257,9 +311,99 @@ function parseInboxEntry(value: unknown): { ok: true; entry: InboxEntry } | { ok
       subject,
       permalink: permalink.link,
       received_at: new Date(time).toISOString(),
+      ...(context.text === undefined ? {} : { context_summary: context.text }),
+      ...(draft.text === undefined ? {} : { reply_draft: draft.text }),
+      ...(typeof item.needs_reply === "boolean" ? { needs_reply: item.needs_reply } : {}),
+      ...(reason.text === undefined ? {} : { triage_reason: reason.text }),
     },
   };
 }
+
+/* --- Triage et propositions (bloc identique dans src/lib/ingest-validate.ts et la fonction ingest) --- */
+
+const ACK_REASON = "Simple accusé de réception";
+const ACK_PHRASES = new Set(
+  [
+    "top", "top merci", "parfait", "parfait merci", "super", "super merci", "nickel", "nickel merci",
+    "merci", "merci beaucoup", "merci a toi", "merci pour tout", "ok merci", "ok parfait", "ok super",
+    "d accord merci", "c est note", "bien note", "bien recu", "bien recu merci", "ca marche",
+    "ca marche merci", "genial merci",
+  ],
+);
+
+/** Volontairement étroit : le texte entier doit être un accusé de réception connu, sans question. */
+export function isPureAcknowledgement(text: string): boolean {
+  if (text.includes("?")) return false;
+  const plain = text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  return ACK_PHRASES.has(plain);
+}
+
+type StoredItem = Record<string, unknown> | undefined;
+
+/** Un nouveau message rouvre une discussion répondue. */
+export function reopens(old: StoredItem, receivedAt: string): boolean {
+  return old?.status === "answered" && Date.parse(receivedAt) > Date.parse(String(old.received_at));
+}
+
+/** Colonnes de triage à écrire, ou null. Le choix de Léo (triage_override) n'est jamais touché. */
+export function triagePatch(old: StoredItem, item: InboxEntry): Record<string, unknown> | null {
+  if (old?.triage_override) return null;
+  if (item.needs_reply !== undefined) {
+    return { needs_reply: item.needs_reply, triage_reason: item.needs_reply ? null : (item.triage_reason ?? null) };
+  }
+  // Sans avis de l'agent : seul un premier message, ou un nouveau sur une discussion close ou
+  // déjà filtrée, est examiné. Un « merci » ne masque pas une question encore ouverte.
+  const newer = old && Date.parse(item.received_at) > Date.parse(String(old.received_at));
+  if (old && !(newer && (old.status === "answered" || old.needs_reply === false))) {
+    return item.triage_reason !== undefined ? { triage_reason: item.triage_reason } : null;
+  }
+  const ack = isPureAcknowledgement(item.subject);
+  if (!old && !ack && item.triage_reason === undefined) return null;
+  return { needs_reply: !ack, triage_reason: ack ? ACK_REASON : (item.triage_reason ?? null) };
+}
+
+/** Colonnes d'une proposition reçue avec inbox_upsert, ou null si elle n'apporte rien. */
+export function upsertDraftPatch(old: StoredItem, item: InboxEntry): Record<string, unknown> | null {
+  if (!item.reply_draft || item.reply_draft === old?.reply_agent_draft) return null;
+  // Un texte validé ou envoyé ne bouge pas sur une simple resynchronisation.
+  const locked = old?.reply_status === "validated" || old?.reply_status === "sent";
+  if (locked && !reopens(old, item.received_at)) return null;
+  return draftColumns(old, item.reply_draft);
+}
+
+export function draftColumns(old: StoredItem, draft: string): Record<string, unknown> {
+  return {
+    reply_draft: draft,
+    reply_agent_draft: draft,
+    reply_revision: Number(old?.reply_revision ?? 0) + 1,
+    reply_status: "ready",
+    reply_error: null,
+    reply_requested_at: null,
+  };
+}
+
+/** Nouveau message après une réponse : l'ancienne proposition ne vaut plus. */
+export function reopenColumns(old: StoredItem): Record<string, unknown> {
+  return {
+    status: "pending",
+    snooze_until: null,
+    context_summary: null,
+    reply_draft: null,
+    reply_revision: Number(old?.reply_revision ?? 0) + 1,
+    reply_status: "none",
+    reply_error: null,
+    reply_requested_at: null,
+    reply_validated_at: null,
+    reply_sent_at: null,
+  };
+}
+
+/* --- Fin du bloc triage et propositions --- */
 
 function parseInbox(record: Record<string, unknown>): { ok: true; command: InboxCommand } | { ok: false; error: string } {
   const type = String(record.type ?? "");
@@ -278,6 +422,29 @@ function parseInbox(record: Record<string, unknown>): { ok: true; command: Inbox
     return pendingKeys
       ? { ok: true, command: { type, source, pendingKeys } }
       : { ok: false, error: "cle_invalide" };
+  }
+  if (type === "inbox_reply_draft") {
+    const target = parseTarget(record);
+    if (!target) return { ok: false, error: "cle_invalide" };
+    const draft = parseText(record.reply_draft, 4000, "proposition_invalide");
+    if (!draft.ok) return draft;
+    if (!draft.text) return { ok: false, error: "proposition_invalide" };
+    const context = parseText(record.context_summary, 600, "contexte_invalide");
+    if (!context.ok) return context;
+    return { ok: true, command: { type, target, replyDraft: draft.text, contextSummary: context.text ?? null } };
+  }
+  if (type === "inbox_reply_status") {
+    const target = parseTarget(record);
+    if (!target) return { ok: false, error: "cle_invalide" };
+    const status = record.status;
+    if (status !== "sent" && status !== "failed") return { ok: false, error: "statut_invalide" };
+    const failure = parseText(record.error, 300, "erreur_invalide");
+    if (!failure.ok) return failure;
+    const revision = record.revision ?? null;
+    if (revision !== null && (typeof revision !== "number" || !Number.isInteger(revision) || revision < 0)) {
+      return { ok: false, error: "revision_invalide" };
+    }
+    return { ok: true, command: { type, target, status, failure: failure.text ?? null, revision } };
   }
   const raw = record.items;
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > INBOX_MAX_ITEMS) {

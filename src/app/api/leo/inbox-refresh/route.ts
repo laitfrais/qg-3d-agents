@@ -1,7 +1,6 @@
 import { requireIdentity } from "../../../../../cursor/identity";
+import { findHectorId } from "@/lib/server/hector";
 import { getServiceClient, resolveWorldId, supabaseConfigured } from "@/lib/server/supabase";
-
-const HECTOR_ID = "e8647bea-acaa-48eb-b05f-8ce95ced5caa";
 
 export async function POST(request: Request) {
   const identity = await requireIdentity(request);
@@ -13,19 +12,14 @@ export async function POST(request: Request) {
   const worldId = await resolveWorldId(supabase);
   if (!worldId) return Response.json({ error: "monde_introuvable" }, { status: 503 });
 
-  const { data: hector } = await supabase
-    .from("agents")
-    .select("id")
-    .eq("world_id", worldId)
-    .eq("external_id", HECTOR_ID)
-    .maybeSingle();
-  if (!hector) return Response.json({ error: "agent_inconnu" }, { status: 503 });
+  const hectorId = await findHectorId(supabase, worldId);
+  if (!hectorId) return Response.json({ error: "agent_inconnu" }, { status: 503 });
 
   const { data, error } = await supabase
     .from("leo_messages")
     .insert({
       world_id: worldId,
-      target_agent_id: hector.id,
+      target_agent_id: hectorId,
       target: null,
       kind: "instruction",
       related_id: null,

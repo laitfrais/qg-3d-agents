@@ -94,7 +94,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
   const worldId = await resolveWorldId(supabase);
   if (!worldId) return { error: "monde_introuvable" };
 
-  const [agentsRes, statesRes, messagesRes, eventsRes, validationsRes, leoRes, liveRes, inboxRes] = await Promise.all([
+  const [agentsRes, statesRes, messagesRes, eventsRes, validationsRes, leoRes, liveRes, inboxRes, sentRes] = await Promise.all([
     supabase.from("agents").select("id, external_id, provider, name, role_label, short_role, avatar_url, zone_id, desk_slot").eq("world_id", worldId).eq("active", true),
     supabase.from("agent_state").select("*").eq("world_id", worldId),
     supabase.from("agent_messages").select("*").eq("world_id", worldId).order("created_at", { ascending: false }).limit(400),
@@ -102,7 +102,9 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     supabase.from("validations").select("*").eq("world_id", worldId).order("created_at", { ascending: false }).limit(80),
     supabase.from("leo_messages").select("*").eq("world_id", worldId).order("created_at", { ascending: false }).limit(200),
     supabase.from("live_data").select("key, payload").eq("world_id", worldId),
-    supabase.from("inbox_items").select("*").eq("world_id", worldId).neq("status", "answered").order("received_at", { ascending: true }).limit(200),
+    supabase.from("inbox_items").select("*").eq("world_id", worldId).neq("status", "answered").order("received_at", { ascending: true }).limit(500),
+    // Réponses parties depuis 24 h. En erreur tant que la migration n'est pas appliquée.
+    supabase.from("inbox_items").select("*").eq("world_id", worldId).eq("reply_status", "sent").gte("reply_sent_at", new Date(Date.now() - 86_400_000).toISOString()).order("reply_sent_at", { ascending: false }).limit(20),
   ]);
 
   if (agentsRes.error || statesRes.error) return { error: "lecture_impossible" };
@@ -175,7 +177,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
   // The table may not exist yet (migration not applied): the board is then empty.
   const inbox: InboxItem[] = inboxRes.error
     ? []
-    : (inboxRes.data ?? []).map((row) => mapInboxRow(row as Record<string, unknown>));
+    : [...(inboxRes.data ?? []), ...(sentRes.data ?? [])].map((row) => mapInboxRow(row as Record<string, unknown>));
 
   const liveData: Record<string, Record<string, unknown>> = {};
   for (const row of liveRes.data ?? []) {

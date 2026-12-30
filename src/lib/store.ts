@@ -1,7 +1,17 @@
 "use client";
 
 import { create } from "zustand";
-import { applyInboxAction, type InboxAction, type InboxItem, type SnoozeOption } from "./inbox";
+import {
+  applyInboxAction,
+  applyReplyRequest,
+  checkReplyRequest,
+  REPLY_ERROR_LABEL,
+  type InboxAction,
+  type InboxItem,
+  type ReplyRequest,
+  type SnoozeOption,
+} from "./inbox";
+import { simulateInboxAgent } from "./inbox-demo";
 import { SEED_INBOX } from "./seed-inbox";
 import { SEED_LEO_MESSAGES, SEED_VALIDATIONS } from "./seed-office";
 import { SEED_WORLD } from "./seed-world";
@@ -35,6 +45,8 @@ const READ_KEY = "qg3d-read";
 
 export type CameraMode = "desk" | "openspace" | "command" | "fpv";
 type DeskPanel = "reply" | "validations" | "grok" | null;
+/** Text being typed, and the revision it was started from. */
+export type ReplyEdit = { text: string; baseRevision: number };
 
 type QgState = {
   ready: boolean;
@@ -54,6 +66,11 @@ type QgState = {
   setInboxOpen: (open: boolean) => void;
   actOnInbox: (ids: string[], action: InboxAction, snooze?: SnoozeOption) => Promise<boolean>;
   refreshInbox: () => Promise<boolean>;
+  /** Unsaved edits of the proposals, kept while the detail view is closed. */
+  replyEdits: Record<string, ReplyEdit>;
+  setReplyEdit: (id: string, edit: ReplyEdit | null) => void;
+  /** Resolves to null once accepted, else to a message for Léo. */
+  requestReply: (id: string, request: ReplyRequest) => Promise<string | null>;
   deskPanel: DeskPanel;
   screens: ScreenRecord[];
   liveData: WorldSeed["liveData"];
@@ -203,6 +220,42 @@ export const useQgStore = create<QgState>((set, get) => ({
     } catch {
       return false;
     }
+  },
+
+  replyEdits: {},
+  setReplyEdit: (id, edit) => {
+    const replyEdits = { ...get().replyEdits };
+    if (edit) replyEdits[id] = edit;
+    else delete replyEdits[id];
+    set({ replyEdits });
+  },
+
+  requestReply: async (id, request) => {
+    const item = get().inbox.find((entry) => entry.id === id);
+    if (!item) return REPLY_ERROR_LABEL.plus_en_attente;
+    const blocked = checkReplyRequest(item, request, Date.now());
+    if (blocked) return REPLY_ERROR_LABEL[blocked];
+    const update = (change: (entry: InboxItem) => InboxItem) =>
+      set({ inbox: get().inbox.map((entry) => (entry.id === id ? change(entry) : entry)) });
+    if (!get().demoMode) {
+      try {
+        const response = await fetch("/api/leo/inbox-reply", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id, ...request }),
+        });
+        if (!response.ok) {
+          const data = (await response.json().catch(() => null)) as { error?: string } | null;
+          return REPLY_ERROR_LABEL[data?.error as keyof typeof REPLY_ERROR_LABEL] ?? "Demande non enregistrée, réessaie.";
+        }
+      } catch {
+        return "Demande non enregistrée, réessaie.";
+      }
+    }
+    update((entry) => applyReplyRequest(entry, request, Date.now()));
+    get().setReplyEdit(id, null);
+    if (get().demoMode) simulateInboxAgent(request, update);
+    return null;
   },
 
   deskPanel: null,
