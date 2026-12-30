@@ -35,7 +35,6 @@ export function DayNight() {
   const sunMesh = useRef<THREE.Mesh>(null);
   const ambient = useRef<THREE.AmbientLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
-  const interior = useRef<THREE.PointLight>(null);
   const material = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -81,9 +80,8 @@ export function DayNight() {
     }
     if (sunMesh.current) sunMesh.current.position.set(sx, sy, 12);
     if (moon.current) moon.current.position.set(-sx, Math.max(6, -sy), -10);
-    if (ambient.current) ambient.current.intensity = 0.28 + cycle.daylight * 0.22;
-    if (hemi.current) hemi.current.intensity = 0.32 + cycle.daylight * 0.28;
-    if (interior.current) interior.current.intensity = cycle.interior;
+    if (ambient.current) ambient.current.intensity = cycle.ambientIntensity;
+    if (hemi.current) hemi.current.intensity = cycle.hemiIntensity;
     if (starMat.current) starMat.current.opacity = cycle.isNight ? 0.9 : 0.05;
   });
 
@@ -120,10 +118,6 @@ export function DayNight() {
         shadow-camera-bottom={-40}
         shadow-bias={-0.0004}
       />
-      <pointLight ref={interior} position={[0, 2.6, -12]} distance={36} intensity={0.8} color="#ffe6c2" />
-      <pointLight position={[-20, 2.6, -8]} distance={22} intensity={0.55} color="#ffe6c2" />
-      <pointLight position={[20, 2.6, -4]} distance={22} intensity={0.55} color="#ffe6c2" />
-      <pointLight position={[0, 2.6, 6]} distance={24} intensity={0.35} color="#dce9ff" />
     </>
   );
 }

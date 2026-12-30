@@ -2,7 +2,8 @@
 
 import { Canvas } from "@react-three/fiber";
 import { ContactShadows, Environment, PerformanceMonitor, useProgress } from "@react-three/drei";
-import { Bloom, EffectComposer, SMAA, SSAO } from "@react-three/postprocessing";
+import { Bloom, EffectComposer, SMAA, SSAO, ToneMapping } from "@react-three/postprocessing";
+import { ToneMappingMode } from "postprocessing";
 import { useEffect, useState } from "react";
 import * as THREE from "three";
 import { tickOffice, initOfficeSim } from "@/lib/office-sim";
@@ -33,7 +34,9 @@ function SceneEffects() {
   return (
     <EffectComposer multisampling={0} enableNormalPass>
       <SSAO intensity={12} radius={0.18} luminanceInfluence={0.4} />
-      <Bloom intensity={0.16} luminanceThreshold={0.88} mipmapBlur />
+      <Bloom intensity={0.16} luminanceThreshold={1} mipmapBlur />
+      {/* The composer turns the renderer's tone mapping off: without this, HDR values clip to white. */}
+      <ToneMapping mode={ToneMappingMode.NEUTRAL} />
       <SMAA />
     </EffectComposer>
   );
@@ -68,7 +71,8 @@ export default function SceneCanvas() {
         gl={{ antialias: !qualityLow && dpr < 1.5, powerPreference: "high-performance" }}
         onCreated={({ gl }) => {
           gl.shadowMap.type = THREE.PCFShadowMap;
-          gl.toneMapping = THREE.ACESFilmicToneMapping;
+          // Low quality (no composer); same curve as the ToneMapping effect.
+          gl.toneMapping = THREE.NeutralToneMapping;
         }}
       >
         <PerformanceMonitor
@@ -78,7 +82,7 @@ export default function SceneCanvas() {
           onFallback={() => setDpr(1)}
         />
         <color attach="background" args={["#1a1410"]} />
-        <Environment files="/hdri/studio_small_03_1k.hdr" environmentIntensity={0.28} />
+        <Environment files="/hdri/studio_small_03_1k.hdr" environmentIntensity={0.2} />
         <DayNight />
         <Building />
         <WallScreens />

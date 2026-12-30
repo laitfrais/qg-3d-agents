@@ -32,7 +32,7 @@ function Calendar() {
 export function LifeRoom() {
   return (
     <group>
-      <pointLight position={[-10.1, 1.4, -4.6]} intensity={3} distance={4} color="#ffb866" />
+      <pointLight position={[-10.1, 1.4, -4.6]} intensity={1.4} distance={4} color="#ffb866" />
       <Calendar />
     </group>
   );

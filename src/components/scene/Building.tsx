@@ -220,8 +220,9 @@ export function Building() {
       <BrandMark url="/brand/recube/logo-horizontal.png" label="Recube" position={[-3.0, 1.7, -12.35]} width={1.9} height={0.47} />
       <BrandMark url="/brand/recube/logo-icon.png" label="Recube" position={[2.4, 1.55, -6.95]} rotationY={Math.PI} width={0.75} color="#ddd6fe" />
 
+      {/* One soft lamp per room: low decay and short range avoid hot spots and stacking. */}
       {LIGHTS.map((light) => (
-        <pointLight key={`${light.x}-${light.z}`} position={[light.x, 2.35, light.z]} intensity={light.x !== 0 ? 10 : light.z === -1.3 ? 7.5 : light.z === 3.8 ? 5 : 10} distance={14} color={light.color} />
+        <pointLight key={`${light.x}-${light.z}`} position={[light.x, 2.35, light.z]} intensity={light.x !== 0 ? 2.8 : light.z === 3.8 ? 1.8 : 2.4} distance={9} decay={1.2} color={light.color} />
       ))}
 
       {showCeiling ? (
@@ -397,7 +398,7 @@ function CorridorSign({ x, text }: { x: number; text: string }) {
 }
 
 function CeilingLights() {
-  // Without a ceiling the fixtures would hang in mid-air: keep only their light.
+  // Glowing fixtures only: the rooms are lit by LIGHTS. Without a ceiling they would hang in mid-air.
   const aerial = useAerial();
   const spots: Array<[number, number]> = [
     [0, -1.2],
@@ -415,14 +416,13 @@ function CeilingLights() {
     [0, 7.8],
   ];
   return (
-    <group>
+    <group visible={!aerial}>
       {spots.map(([x, z]) => (
         <group key={`${x}-${z}`} position={[x, 3.05, z]}>
-          <mesh visible={!aerial}>
+          <mesh>
             <boxGeometry args={[0.7, 0.06, 0.22]} />
             <meshStandardMaterial color="#fff7ed" emissive="#ffe7c2" emissiveIntensity={0.35} />
           </mesh>
-          <pointLight position={[0, -0.6, 0]} intensity={2} distance={6} color="#ffe2bf" />
         </group>
       ))}
     </group>

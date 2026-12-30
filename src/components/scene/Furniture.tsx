@@ -159,7 +159,7 @@ export function Furniture() {
         <ringGeometry args={[0.72, 0.86, 32]} />
         <meshStandardMaterial color="#dcc98f" emissive="#d6b25e" emissiveIntensity={0.08} />
       </mesh>
-      <spotLight position={[SPEAK_SLOT.x, 2.8, SPEAK_SLOT.z + 0.25]} angle={0.42} penumbra={0.9} intensity={6} distance={6} color="#ffe7b0" />
+      <spotLight position={[SPEAK_SLOT.x, 2.8, SPEAK_SLOT.z + 0.25]} angle={0.42} penumbra={0.9} intensity={2} distance={6} color="#ffe7b0" />
 
       {/* Windows and whiteboard of the north wall, flattened with it in the cutaway. */}
       <WallMounted position={[0, 1.45, -5.22]} halfWidth={2.5} top={0.75} squash>
@@ -170,7 +170,7 @@ export function Furniture() {
           <meshBasicMaterial color="#8dbbe6" />
         </mesh>
       </WallMounted>
-      <pointLight position={[0, 1.8, -4.5]} intensity={5} distance={7} color="#d7ecff" />
+      <pointLight position={[0, 1.8, -4.5]} intensity={1.6} distance={7} color="#d7ecff" />
 
       <WallMounted position={[-3.8, 1.45, -5.22]} halfWidth={0.9} top={0.525}>
         <mesh>
