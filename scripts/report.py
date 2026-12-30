@@ -13,6 +13,7 @@ Conversation avec Léo (token de l'agent ; celui de Grok Bot écrit dans son fil
       [--transcript "..."] [--duration-ms N]
       25 Mo par fichier, 10 fichiers. Les petits partent en base64, les autres par URL signée.
 
+Sources : slack, discord, mail, whatsapp, autre.
 Élément : source, external_key, person_name, subject (80 max), received_at (ISO 8601),
 et en option avatar_url, permalink.
 """
@@ -40,7 +41,7 @@ STATUSES = (
 KINDS = ("mail", "facture", "document", "autre")
 GROK_BOT_ID = "70db99e2-8381-45a5-8a2c-166aba0f54ec"
 HECTOR_ID = "e8647bea-acaa-48eb-b05f-8ce95ced5caa"
-SOURCES = ("slack", "discord", "whatsapp", "autre")
+SOURCES = ("slack", "discord", "mail", "whatsapp", "autre")
 # Mêmes limites que la fonction ingest.
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_ATTACHMENTS = 10

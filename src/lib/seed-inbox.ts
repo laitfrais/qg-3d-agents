@@ -8,6 +8,7 @@ function demo(
   subject: string,
   minutesAgo: number,
   pinned = false,
+  permalink = `https://example.com/message-${n}`,
 ): InboxItem {
   return {
     id: `demo-inbox-${n}`,
@@ -16,7 +17,7 @@ function demo(
     personName,
     avatarUrl: null,
     subject,
-    permalink: `https://example.com/message-${n}`,
+    permalink,
     receivedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
     status: "pending",
     snoozeUntil: null,
@@ -30,4 +31,6 @@ export const SEED_INBOX: InboxItem[] = [
   demo(3, "slack", "Sacha Test", "Besoin de ton avis sur la maquette", 27 * 60),
   demo(4, "discord", "Noa Fictif", "Retour attendu sur le planning de la semaine", 3 * 24 * 60 + 40),
   demo(5, "whatsapp", "Lou Essai", "On cale un créneau cette semaine ?", 6 * 60),
+  demo(6, "mail", "Robin Modèle", "Devis à confirmer pour le mois prochain", 4 * 60, false, "https://mail.google.com/mail/u/0/#inbox/demo-6"),
+  demo(7, "mail", "Charlie Fictif", "Disponible pour un appel jeudi ?", 26 * 60, false, "https://mail.google.com/mail/u/0/#inbox/demo-7"),
 ];

@@ -131,6 +131,19 @@ expect("resolve refuse une liste vide", !validateInboxPayload({ type: "inbox_res
 expect("Hector peut écrire", canWriteInbox(hector));
 expect("un autre agent ne peut pas", !canWriteInbox(agent));
 
+const mail = (permalink: string) =>
+  validateInboxPayload({ type: "inbox_upsert", items: [{ ...entry, source: "mail", external_key: "gmail:18f3a2b4c5d6e7f8", avatar_url: null, permalink }] });
+for (const link of [
+  "https://mail.google.com/mail/u/0/#inbox/FMfcgzQbfxqKpLmNrStVwXyZaBcDeFgH",
+  "https://mail.google.com/mail/u/0/#inbox/1234567890123456",
+  "https://mail.google.com/mail/u/0/?permthid=thread-f%3A1789012345678901234",
+]) {
+  expect(`accepte un lien mail ${link}`, mail(link).ok);
+}
+expect("refuse un numéro de carte dans un lien mail", !mail("https://mail.google.com/mail/u/0/#search/4111111111111111").ok);
+expect("sync accepte la source mail", validateInboxPayload({ type: "inbox_sync", source: "mail", pending_keys: [] }).ok);
+expect("la démo contient des mails", SEED_INBOX.some((item) => item.source === "mail"));
+
 const noon = Date.parse("2026-12-29T11:00:00Z");
 expect("2 h", snoozeUntil("2h", noon) === "2026-12-29T13:00:00.000Z");
 expect("ce soir 19 h à Paris", snoozeUntil("evening", noon) === "2026-12-29T18:00:00.000Z");

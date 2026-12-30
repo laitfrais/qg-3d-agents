@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import * as AvatarPrimitive from "@radix-ui/react-avatar";
-import { Check, Clock, ExternalLink, Mail, MessageCircle, Pin, PinOff, RefreshCw, X } from "lucide-react";
+import { Check, Clock, Ellipsis, ExternalLink, Mail, MessageCircle, Pin, PinOff, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { agentInitials } from "@/lib/display";
@@ -40,30 +40,100 @@ function dropFocus(event: MouseEvent<HTMLElement>) {
   if (event.detail > 0) event.currentTarget.blur();
 }
 
+/** Brand marks are inline SVG; the Discord one takes the current text colour. */
+function SourceIcon({ source, className }: { source: InboxSource; className: string }) {
+  if (source === "slack") {
+    return (
+      <svg viewBox="0 0 122.8 122.8" className={className} aria-hidden>
+        <path fill="#e01e5a" d="M25.8 77.6c0 7.1-5.8 12.9-12.9 12.9S0 84.7 0 77.6s5.8-12.9 12.9-12.9h12.9zm6.5 0c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9v32.3c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9z" />
+        <path fill="#36c5f0" d="M45.2 25.8c-7.1 0-12.9-5.8-12.9-12.9S38.1 0 45.2 0s12.9 5.8 12.9 12.9v12.9zm0 6.5c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9H12.9C5.8 58.1 0 52.3 0 45.2s5.8-12.9 12.9-12.9z" />
+        <path fill="#2eb67d" d="M97 45.2c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9-5.8 12.9-12.9 12.9H97zm-6.5 0c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V12.9C64.7 5.8 70.5 0 77.6 0s12.9 5.8 12.9 12.9z" />
+        <path fill="#ecb22e" d="M77.6 97c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9-12.9-5.8-12.9-12.9V97zm0-6.5c-7.1 0-12.9-5.8-12.9-12.9s5.8-12.9 12.9-12.9h32.3c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9z" />
+      </svg>
+    );
+  }
+  if (source === "discord") {
+    return (
+      <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden>
+        <path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z" />
+      </svg>
+    );
+  }
+  const Icon = source === "mail" ? Mail : source === "whatsapp" ? MessageCircle : Ellipsis;
+  return <Icon className={className} aria-hidden />;
+}
+
+const BADGE_STYLE: Record<InboxSource, string> = {
+  slack: "bg-white",
+  discord: "bg-[#5865f2] text-white",
+  mail: "bg-[#c2410c] text-white",
+  whatsapp: "bg-[#128c4a] text-white",
+  autre: "bg-[#57534e] text-white",
+};
+
 function SourceBadge({ source }: { source: InboxSource }) {
-  const color = { slack: "#4a154b", discord: "#5865f2", whatsapp: "#128c4a", autre: "#57534e" }[source];
   return (
     <span
       role="img"
       aria-label={SOURCE_LABEL[source]}
       title={SOURCE_LABEL[source]}
-      className="absolute -bottom-1 -right-1 flex h-[18px] w-[18px] items-center justify-center rounded-full border-2 border-[#fbf8f1] text-white"
-      style={{ background: color }}
+      className={`absolute -bottom-1 -right-1 flex h-[18px] w-[18px] items-center justify-center rounded-full border-2 border-[#fbf8f1] ${BADGE_STYLE[source]}`}
     >
-      {source === "slack" ? (
-        <svg viewBox="0 0 12 12" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-          <path d="M4.5 1.5 3.5 10.5M8.5 1.5 7.5 10.5M1.8 4.2h9M1.2 7.8h9" />
-        </svg>
-      ) : source === "discord" ? (
-        <svg viewBox="0 0 16 12" className="h-2.5 w-3" fill="currentColor">
-          <path d="M5.2.6 6 1.7a9 9 0 0 1 4 0l.8-1.1c1.2.2 2.2.6 3 1.2 1.4 2.3 1.9 4.9 1.7 7.600-1 .9-2.300 1.6-3.700 2l-.8-1.300 1.100-.6-.3-.3c-2.400 1.100-5.200 1.100-7.600 0l-.3.3 1.100.6-.8 1.300c-1.400-.4-2.700-1.100-3.700-2C.3 6.700.8 4.100 2.200 1.800c.8-.6 1.800-1 3-1.200ZM5.500 5a1.200 1.300 0 1 0 0 2.600 1.200 1.300 0 0 0 0-2.600Zm5 0a1.200 1.300 0 1 0 0 2.600 1.200 1.300 0 0 0 0-2.600Z" />
-        </svg>
-      ) : source === "whatsapp" ? (
-        <MessageCircle className="h-2.5 w-2.5" />
-      ) : (
-        <Mail className="h-2.5 w-2.5" />
-      )}
+      <SourceIcon source={source} className="h-2.5 w-2.5" />
     </span>
+  );
+}
+
+const FILTERS = [
+  { source: "slack", color: "", empty: "Aucun message Slack en attente" },
+  { source: "discord", color: "text-[#5865f2]", empty: "Aucun message Discord en attente" },
+  { source: "mail", color: "text-[#c2410c]", empty: "Aucun mail en attente" },
+] as const;
+type Filter = (typeof FILTERS)[number]["source"] | null;
+
+function SourceFilters({ cards, filter, onChange }: { cards: InboxCard[]; filter: Filter; onChange: (filter: Filter) => void }) {
+  const style = (active: boolean) =>
+    `flex h-7 items-center justify-center gap-1.5 rounded-lg border ${
+      active ? "border-[#2a2118] bg-[#2a2118] text-[#f6f1e7]" : "border-black/10 bg-white hover:bg-[#efe6d4]"
+    }`;
+  return (
+    <div role="group" aria-label="Filtrer par source" className="flex gap-1 pb-1">
+      {FILTERS.map(({ source, color }) => {
+        const count = cards.filter((card) => card.source === source).length;
+        const active = filter === source;
+        return (
+          <button
+            key={source}
+            type="button"
+            aria-label={`${SOURCE_LABEL[source]} : ${count} en attente`}
+            aria-pressed={active}
+            title={SOURCE_LABEL[source]}
+            className={`flex-1 ${style(active)}`}
+            onClick={(event) => {
+              dropFocus(event);
+              onChange(active ? null : source);
+            }}
+          >
+            {/* The white chip keeps the brand colours readable on the dark active button. */}
+            <span className={`flex h-5 w-5 items-center justify-center rounded-md bg-white ${color}`}>
+              <SourceIcon source={source} className="h-3.5 w-3.5" />
+            </span>
+            <span className="text-xs font-semibold tabular-nums">{count}</span>
+          </button>
+        );
+      })}
+      <button
+        type="button"
+        aria-pressed={filter === null}
+        className={`px-3 ${style(filter === null)}`}
+        onClick={(event) => {
+          dropFocus(event);
+          onChange(null);
+        }}
+      >
+        <span className="text-xs font-medium">Tous</span>
+      </button>
+    </div>
   );
 }
 
@@ -146,7 +216,7 @@ function Row({ card, now }: { card: InboxCard; now: number }) {
                 href={card.permalink}
                 target="_blank"
                 rel="noopener noreferrer"
-                title={`Ouvrir le message sur ${SOURCE_LABEL[card.source]}`}
+                title={card.source === "mail" ? "Ouvrir le mail" : `Ouvrir le message sur ${SOURCE_LABEL[card.source]}`}
                 className="flex h-8 items-center gap-1 rounded-lg bg-[#2a2118] px-3 text-[13px] font-medium text-[#f6f1e7] hover:bg-[#46372a]"
                 onClick={dropFocus}
               >
@@ -203,7 +273,10 @@ export function InboxBoard({ onClose }: { onClose?: () => void }) {
   const demo = useQgStore((state) => state.demoMode);
   const refreshInbox = useQgStore((state) => state.refreshInbox);
   const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState<Filter>(null);
   if (!loaded) return null;
+  const shown = filter ? cards.filter((card) => card.source === filter) : cards;
+  const emptyText = FILTERS.find((entry) => entry.source === filter)?.empty ?? "Personne n'attend ta réponse";
 
   async function refresh() {
     setBusy(true);
@@ -247,11 +320,12 @@ export function InboxBoard({ onClose }: { onClose?: () => void }) {
           </button>
         ) : null}
       </header>
-      {cards.length === 0 ? (
-        <p className="px-2 py-4 text-center text-xs text-[#6b5b4b]">Personne n&apos;attend ta réponse</p>
+      <SourceFilters cards={cards} filter={filter} onChange={setFilter} />
+      {shown.length === 0 ? (
+        <p className="px-2 py-4 text-center text-xs text-[#6b5b4b]">{emptyText}</p>
       ) : (
         <ul className="min-h-0 space-y-[3px] overflow-y-auto overscroll-contain pr-0.5">
-          {cards.map((card) => (
+          {shown.map((card) => (
             <Row key={card.id} card={card} now={now} />
           ))}
         </ul>

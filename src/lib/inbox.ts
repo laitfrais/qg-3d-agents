@@ -1,6 +1,6 @@
 /** « Ils attendent ta réponse » : règles pures, partagées par le client et les routes serveur. */
 
-export const INBOX_SOURCES = ["slack", "discord", "whatsapp", "autre"] as const;
+export const INBOX_SOURCES = ["slack", "discord", "mail", "whatsapp", "autre"] as const;
 export type InboxSource = (typeof INBOX_SOURCES)[number];
 
 export const SNOOZE_OPTIONS = ["2h", "evening", "tomorrow"] as const;
@@ -29,6 +29,7 @@ export type InboxCard = InboxItem & { ids: string[] };
 export const SOURCE_LABEL: Record<InboxSource, string> = {
   slack: "Slack",
   discord: "Discord",
+  mail: "Mail",
   whatsapp: "WhatsApp",
   autre: "Autre",
 };

@@ -48,13 +48,15 @@ const INBOX_ITEM_KEYS = new Set([
   "permalink",
   "received_at",
 ]);
-const INBOX_SOURCES = new Set(["slack", "discord", "whatsapp", "autre"]);
+const INBOX_SOURCES = new Set(["slack", "discord", "mail", "whatsapp", "autre"]);
 const EXTERNAL_KEY = /^[A-Za-z0-9._:\/#@=+-]{1,200}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/;
 const INBOX_MAX_ITEMS = 100;
 const INBOX_MAX_KEYS = 500;
 // Chat permalinks carry long numeric ids (Discord snowflakes) that look like card numbers.
 const CHAT_HOSTS = /(^|\.)(discord\.com|discordapp\.com|discordapp\.net|slack\.com|slack-edge\.com)$/;
+// Gmail thread ids, only in their known shapes: thread-f:<digits>, or 16 hex characters ending the fragment.
+const GMAIL_IDS = /(thread|msg)-[af](:|%3A)r?-?\d{15,22}|(?<=#[^?]*\/)1[0-9a-f]{15}$/gi;
 
 export type IngestReport = {
   agent: string;
@@ -209,6 +211,7 @@ function parseInboxUrl(value: unknown): { ok: true; link: string | null } | { ok
     if (parsed.username || parsed.password) return { ok: false, error: "lien_invalide" };
     let checked = parsed.toString();
     if (CHAT_HOSTS.test(parsed.hostname)) checked = checked.replace(/\/\d{15,22}(?=[\/?#.]|$)/g, "/id");
+    if (parsed.hostname === "mail.google.com") checked = checked.replace(GMAIL_IDS, "id");
     if (sensitive(checked)) return { ok: false, error: "donnee_sensible" };
     return { ok: true, link: parsed.toString() };
   } catch {

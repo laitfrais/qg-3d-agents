@@ -29,7 +29,7 @@ export async function POST(request: Request) {
       target: null,
       kind: "instruction",
       related_id: null,
-      body: "Actualise la liste Ils attendent ta réponse (Slack, Discord)",
+      body: "Actualise la liste Ils attendent ta réponse (Slack, Discord, mail)",
     })
     .select("id")
     .single();
