@@ -5,10 +5,10 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { BUILDING, DOORWAYS, WALL_BOXES, ZONE_BOUNDS, ZONE_LABELS, pointInAabb, pointWalkableBase, type Aabb } from "../src/lib/building-plan";
 import { DECOR, FIRST_PERSON_OBSTACLES, FURNITURE, MODEL_SIZE, deskSet, footprint, onFloor, type Furnishing, type ModelName } from "../src/lib/furniture-plan";
 import { getNavGrid } from "../src/lib/nav-grid";
-import { BREAK_SPOTS, DESKS, MAILBOXES, MEETING_SLOTS, SPEAK_SLOT, WAIT_SLOTS } from "../src/lib/office-plan";
+import { DESKS, MAILBOXES, MEETING_SLOTS, SPEAK_SLOT, WAIT_SLOTS } from "../src/lib/office-plan";
 import { findPath } from "../src/lib/pathfinding";
 import { SEED_WORLD } from "../src/lib/seed-world";
-import { getRuntime, markAnswered, setLiveReader, setWorldReady, tickOffice, type LiveView } from "../src/lib/office-sim";
+import { getRuntime, setLiveReader, setWorldReady, tickOffice, type LiveView } from "../src/lib/office-sim";
 
 const failures: string[] = [];
 const check = (ok: boolean, message: string) => {
@@ -145,9 +145,8 @@ function checkRooms() {
     const room = ZONE_BOUNDS[slot.room];
     check(Boolean(room) && pointInAabb(slot.seatX, slot.seatZ, room), `${slot.id}: seat outside room ${slot.room}`);
   }
-  const chef = DESKS.find((slot) => slot.id === "direction-01")!;
-  const hector = DESKS.find((slot) => slot.id === "leo-hector")!;
-  check(chef.zoneId === "direction" && chef.room === "leo" && chef.x === -hector.x && chef.z === hector.z, "Chef de cabinet is not opposite Hector");
+  const own = DESKS.filter((slot) => slot.room === "leo").map((slot) => slot.id);
+  check(own.join() === "leo-hector", `desks in Léo's office: ${own}`);
 }
 
 /** Plays the simulation: every change after the first look is a walk, never a jump. */
@@ -196,12 +195,12 @@ function checkWalking() {
   const queued = [second.id, third.id].filter((id) => at(id, WAIT_SLOTS[0]) || at(id, WAIT_SLOTS[1]));
   check(queued.length === 2, "the others are not lined up behind");
   live.set(first.id, working());
-  markAnswered(first.id);
   run(1);
   check(getRuntime(first.id)!.pose === "walk", "an answered agent does not walk back");
   live.set(second.id, working());
   live.set(third.id, working());
-  run(30);
+  // Back from Léo to Recube goes round by a side corridor.
+  run(45);
   for (const agent of [first, second, third]) {
     const slot = DESKS.find((item) => item.id === agent.deskSlot)!;
     check(at(agent.id, { x: slot.seatX, z: slot.seatZ }) && getRuntime(agent.id)!.pose === "sit", `${agent.name} is not back at the desk`);
@@ -261,11 +260,9 @@ function checkPlan() {
   };
   const targets: Array<{ id: string; x: number; z: number }> = [
     ...DESKS.map((slot) => ({ id: `seat ${slot.id}`, x: slot.seatX, z: slot.seatZ })),
-    ...Object.values(BREAK_SPOTS).flat(),
     ...WAIT_SLOTS,
     ...MEETING_SLOTS,
     ...Object.values(MAILBOXES).map((box) => ({ id: box.id, x: box.standX, z: box.standZ })),
-    ...BREAK_SPOTS.exit,
     { id: "detente", x: 9, z: 7.6 },
     { id: "side corridor west", x: -11.8, z: -1.3 },
     { id: "side corridor east", x: 11.8, z: -1.3 },
@@ -273,7 +270,7 @@ function checkPlan() {
   for (const target of targets) check(reach(SPEAK_SLOT, target), `no path from Léo's desk to ${target.id}`);
   // Nobody is asked to stand inside a wall or a piece of furniture.
   const solid = [...WALL_BOXES, ...FURNITURE.filter((piece) => onFloor(piece) && piece.kind !== "chair").map(footprint)];
-  for (const spot of [SPEAK_SLOT, ...WAIT_SLOTS, ...MEETING_SLOTS, ...Object.values(BREAK_SPOTS).flat()]) {
+  for (const spot of [SPEAK_SLOT, ...WAIT_SLOTS, ...MEETING_SLOTS]) {
     check(!solid.some((box) => pointInAabb(spot.x, spot.z, box, 0.2)), `${spot.id}: stands in something`);
   }
   // Each side corridor links the two corridors on its own.
@@ -289,7 +286,8 @@ function checkWalkMode() {
   const boxes = [...WALL_BOXES, ...FIRST_PERSON_OBSTACLES];
   const free = (x: number, z: number) => pointWalkableBase(x, z) && !boxes.some((box) => pointInAabb(x, z, box, 0.28));
   const seen = new Set<string>();
-  const queue: Array<[number, number]> = [[9, 4]];
+  // Start in the central corridor (in steps of 0.1).
+  const queue: Array<[number, number]> = [[90, 40]];
   while (queue.length > 0) {
     const [i, j] = queue.pop()!;
     const key = `${i},${j}`;

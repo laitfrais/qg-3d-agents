@@ -1,12 +1,11 @@
 "use client";
 
 import { Billboard, Text } from "@react-three/drei";
-import { useMemo, useRef, type RefObject } from "react";
+import { useMemo } from "react";
 import { DOORWAYS, ROOM_STYLE, WALLS, type WallSeg } from "@/lib/building-plan";
 import { LEO_LOOK } from "@/lib/avatar-looks";
 import { FURNITURE } from "@/lib/furniture-plan";
 import { MAILBOXES } from "@/lib/office-plan";
-import { getMailboxFlags } from "@/lib/office-sim";
 import { useQgStore } from "@/lib/store";
 import { InstancedBoxes, type BoxInstance } from "./InstancedBoxes";
 import { Furniture } from "./Furniture";
@@ -17,7 +16,6 @@ import { LeoDesk } from "./LeoDesk";
 import { LifeRoom } from "./LifeRoom";
 import { isGlassWall } from "./label-sight";
 import { CUT_HEIGHT, FacadeTracker, useAerial, useWallHeights, WallMounted } from "./wall-view";
-import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
 const FLOORS: Array<{ id: string; x: number; z: number; w: number; d: number; style: string }> = [
@@ -148,14 +146,6 @@ export function Building() {
     rotY: span.rotY,
   }));
 
-  const flagL = useRef<THREE.Mesh>(null);
-  const flagR = useRef<THREE.Mesh>(null);
-  useFrame(() => {
-    const flags = getMailboxFlags();
-    if (flagL.current) flagL.current.rotation.z = flags["mailbox-reception"] ? -0.9 : 0.2;
-    if (flagR.current) flagR.current.rotation.z = flags["mailbox-kitchen"] ? -0.9 : 0.2;
-  });
-
   return (
     <group>
       <FacadeTracker />
@@ -232,8 +222,8 @@ export function Building() {
         </mesh>
       ) : null}
 
-      <MailboxFlag meshRef={flagL} x={MAILBOXES["mailbox-reception"].x} z={MAILBOXES["mailbox-reception"].z} />
-      <MailboxFlag meshRef={flagR} x={MAILBOXES["mailbox-kitchen"].x} z={MAILBOXES["mailbox-kitchen"].z} />
+      <MailboxFlag x={MAILBOXES["mailbox-reception"].x} z={MAILBOXES["mailbox-reception"].z} />
+      <MailboxFlag x={MAILBOXES["mailbox-kitchen"].x} z={MAILBOXES["mailbox-kitchen"].z} />
 
       <Tree x={-16.5} z={-6} />
       <Tree x={16.5} z={2} />
@@ -506,16 +496,14 @@ function GrokTerminal() {
 }
 
 function MailboxFlag({
-  meshRef,
   x,
   z,
 }: {
-  meshRef: RefObject<THREE.Mesh | null>;
   x: number;
   z: number;
 }) {
   return (
-    <mesh ref={meshRef} position={[x + (x < 0 ? 0.2 : -0.2), 1.36, z]}>
+    <mesh rotation={[0, 0, 0.2]} position={[x + (x < 0 ? 0.2 : -0.2), 1.36, z]}>
       <boxGeometry args={[0.12, 0.04, 0.28]} />
       <meshStandardMaterial color="#e23b3b" />
     </mesh>

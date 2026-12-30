@@ -19,14 +19,14 @@ import {
 } from "lucide-react";
 import { ZONE_LABELS } from "@/lib/building-plan";
 import type { CameraMode } from "@/lib/store";
-import { getContact, getMeeting } from "@/lib/office-sim";
 import { AgentAvatar } from "./AgentAvatar";
 import { MenuItem, MobileNav, MobileSheet, MobileTopBar } from "./MobileHud";
 import { Joystick } from "./Joystick";
 import { InboxBoard, useInboxCards } from "./InboxBoard";
 import { TeamList, TeamPanel } from "./TeamPanel";
 import { agentDisplayName, isStale } from "@/lib/display";
-import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus } from "@/lib/status";
+import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus, showsSilent } from "@/lib/status";
+import { isAwaitingLeo } from "@/lib/awaiting";
 import { useQgStore } from "@/lib/store";
 import { useIsMobile, useIsTouch } from "@/lib/use-mobile";
 import { useVisualViewport } from "@/lib/use-visual-viewport";
@@ -73,12 +73,10 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
   const events = useQgStore((state) => state.events);
   const validations = useQgStore((state) => state.validations);
   const openDesk = useQgStore((state) => state.openDesk);
-  const leoMessages = useQgStore((state) => state.leoMessages);
   const voiceEvents = useQgStore((state) => state.voiceEvents);
   const walkNearbyId = useQgStore((state) => state.walkNearbyId);
   const paletteOpen = useQgStore((state) => state.paletteOpen);
   const demoOpen = useQgStore((state) => state.demoOpen);
-  const bannerTick = useQgStore((state) => state.bannerTick);
   const selectAgent = useQgStore((state) => state.selectAgent);
   const setCameraMode = useQgStore((state) => state.setCameraMode);
   const setQualityLow = useQgStore((state) => state.setQualityLow);
@@ -246,17 +244,8 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
     return next;
   }, [agents, now, states]);
 
-  const waiting = agents.filter((agent) => {
-    const state = states[agent.id];
-    if (state?.status !== "needs_input") return false;
-    return !leoMessages.some(
-      (item) => item.kind === "answer" && item.targetAgentId === agent.id && item.createdAt >= state.observedAt,
-    );
-  });
+  const waiting = agents.filter((agent) => !agent.hidden && isAwaitingLeo(agent.id, states[agent.id], validations));
   const pendingFiles = validations.filter((item) => item.status === "pending").length;
-  const meeting = getMeeting();
-  const contact = getContact();
-  void bannerTick;
 
   const statusLabel = demoMode ? "Démo" : loadError ? "Hors ligne" : "En direct";
 
@@ -266,7 +255,7 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
         <AgentAvatar agent={agent} size={22} />
         {agentDisplayName(agent)}
       </div>
-      <div className="mt-0.5 text-[#9a6700]">{states[agent.id]?.question || states[agent.id]?.summary}</div>
+      <div className="mt-0.5 text-[#9a6700]">{states[agent.id]?.question || validations.find((item) => item.agentId === agent.id && item.status === "pending")?.title || states[agent.id]?.summary}</div>
     </button>
   ));
 
@@ -274,7 +263,7 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
     <>
             {agents.map((agent) => {
               const live = states[agent.id];
-              const status = live ? effectiveLiveStatus(live.status, live.observedAt, now) : "absent";
+              const status = live ? effectiveLiveStatus(live.status, live.observedAt, now) : "waiting_work";
               const stale = !demoMode && isStale(live?.observedAt, staleHours, now);
               return (
                 <button key={agent.id} onClick={() => chooseAgent(agent.id)} className={`mb-1 block w-full rounded-xl px-2 py-1.5 text-left text-xs mobile:min-h-11 ${selected === agent.id ? "bg-black/10" : "hover:bg-black/5"}`}>
@@ -282,7 +271,7 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
                     <AgentAvatar agent={agent} size={22} />
                     <span>{agentDisplayName(agent)}</span>
                   </div>
-                  <div style={{ color: STATUS_COLOR[status] }}>{stale ? "Silencieux" : STATUS_LABEL[status]}{unread[agent.id] ? ` · ${unread[agent.id]}` : ""}</div>
+                  <div style={{ color: STATUS_COLOR[status] }}>{live?.reason === "replied" ? "Réponse transmise" : showsSilent(status, stale) ? "Silencieux" : STATUS_LABEL[status]}{unread[agent.id] ? ` · ${unread[agent.id]}` : ""}</div>
                 </button>
               );
             })}
@@ -452,17 +441,6 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
           <div className="pointer-events-none absolute left-3 top-16 rounded-full bg-[#7f1d1d]/80 px-3 py-1 text-[11px] text-white mobile:static">
             Lecture des statuts impossible
           </div>
-        ) : null}
-
-        {meeting.active ? (
-          <Card className="pointer-events-auto absolute left-1/2 top-24 -translate-x-1/2 border-[#7c3aed]/40 px-4 py-2 text-sm mobile:static mobile:w-full mobile:translate-x-0">
-            Réunion générale · {meeting.reason} · {Math.max(0, Math.ceil((meeting.endsAt - now) / 1000))} s
-          </Card>
-        ) : null}
-        {contact?.active ? (
-          <Card className="pointer-events-auto absolute left-1/2 top-36 -translate-x-1/2 border-[#818cf8]/40 px-4 py-2 text-sm mobile:static mobile:w-full mobile:translate-x-0">
-            Contact · {contact.summary || "Échange entre agents"} · {Math.max(0, Math.ceil((contact.endsAt - now) / 1000))} s
-          </Card>
         ) : null}
 
         {mobile && waiting.length > 0 ? (
@@ -694,9 +672,6 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
 function DemoPanel({ embedded = false }: { embedded?: boolean }) {
   const agents = useQgStore((state) => state.agents);
   const setAgentStatus = useQgStore((state) => state.setAgentStatus);
-  const triggerContact = useQgStore((state) => state.triggerContact);
-  const triggerAction = useQgStore((state) => state.triggerAction);
-  const triggerMeeting = useQgStore((state) => state.triggerMeeting);
   const simulateReply = useQgStore((state) => state.simulateReply);
   const [agentId, setAgentId] = useState(agents[0]?.id ?? "");
 
@@ -737,34 +712,6 @@ function DemoPanel({ embedded = false }: { embedded?: boolean }) {
         size="sm"
         variant="outline"
         className="mt-2 w-full"
-        onClick={() => triggerContact(agentId, [agents.find((agent) => agent.id !== agentId)?.id ?? agentId], "Point rapide")}
-      >
-        Contact 1 destinataire
-      </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        className="mt-1 w-full"
-        onClick={() =>
-          triggerContact(
-            agentId,
-            agents.filter((agent) => agent.id !== agentId).slice(0, 2).map((agent) => agent.id),
-            "Point à trois",
-          )
-        }
-      >
-        Contact groupe
-      </Button>
-      <Button size="sm" variant="outline" className="mt-1 w-full" onClick={() => triggerAction(agentId, "send_mail")}>
-        Action boîte aux lettres
-      </Button>
-      <Button size="sm" variant="outline" className="mt-1 w-full" onClick={() => triggerMeeting("Point d'équipe")}>
-        Réunion générale
-      </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        className="mt-1 w-full"
         onClick={() => simulateReply(agentId, "Réponse simulée depuis le mode démo.")}
       >
         Réponse de chat simulée

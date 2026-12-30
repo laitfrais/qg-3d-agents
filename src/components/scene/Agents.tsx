@@ -5,10 +5,10 @@ import { useFrame } from "@react-three/fiber";
 import { Suspense, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { CHARACTER_URLS, modelFor } from "@/lib/character-models";
-import { getRuntime, localReplyNote, speakerAgentId, waitingAgentIds } from "@/lib/office-sim";
+import { getRuntime, speakerAgentId, waitingAgentIds } from "@/lib/office-sim";
 import { isStale } from "@/lib/display";
 import { shortSubject } from "@/lib/label-title";
-import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus } from "@/lib/status";
+import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus, showsSilent } from "@/lib/status";
 import { useQgStore } from "@/lib/store";
 import type { AgentRecord, DisplayStatus } from "@/lib/types";
 import { AgentLabel } from "./AgentLabel";
@@ -48,7 +48,13 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
 
   useFrame(({ clock }, dt) => {
     const runtime = getRuntime(agent.id);
-    if (!group.current || !runtime) return;
+    if (!group.current) return;
+    if (!runtime) {
+      // No desk in the plan: never drawn (the origin is in Léo's office).
+      group.current.visible = false;
+      if (shown) setShown(false);
+      return;
+    }
     group.current.visible = runtime.visible;
     if (shown !== runtime.visible) setShown(runtime.visible);
     group.current.position.set(runtime.x, 0, runtime.z);
@@ -77,7 +83,7 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
 
   const runtime = getRuntime(agent.id);
   const absent = !runtime?.visible;
-  const note = localReplyNote(agent.id);
+  const note = state?.reason === "replied";
   const speaking = speakerAgentId() === agent.id;
   const queued = waitingAgentIds().includes(agent.id);
   const labelStatus: DisplayStatus = absent && display !== "working" && display !== "needs_input" ? "absent" : display;
@@ -117,8 +123,8 @@ function AgentFigure({ agent }: { agent: AgentRecord }) {
       {shown ? (
         <AgentLabel
           agent={agent}
-          status={note ? "Réponse transmise" : stale ? "Silencieux" : STATUS_LABEL[labelStatus]}
-          color={stale ? "#9ca3af" : STATUS_COLOR[labelStatus]}
+          status={note ? "Réponse transmise" : showsSilent(labelStatus, stale) ? "Silencieux" : STATUS_LABEL[labelStatus]}
+          color={showsSilent(labelStatus, stale) ? "#9ca3af" : STATUS_COLOR[labelStatus]}
           subject={subject}
           height={pose === "sit" || pose === "type" ? 1.62 : 1.99}
           emphasis={queued && !speaking ? 0.86 : 1}

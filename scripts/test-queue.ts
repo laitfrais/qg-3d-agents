@@ -1,0 +1,209 @@
+/* Who stands in Léo's office, and what takes an agent out of the queue. */
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { isAwaitingLeo, settleReplied } from "../src/lib/awaiting";
+import { ZONE_BOUNDS, pointInAabb } from "../src/lib/building-plan";
+import { DESK_BY_ID, DESKS } from "../src/lib/office-plan";
+import { getRuntime, setLiveReader, tickOffice, waitingAgentIds } from "../src/lib/office-sim";
+import { SEED_WORLD } from "../src/lib/seed-world";
+import { loadThread } from "../src/lib/server/chat";
+import { loadReplies } from "../src/lib/server/replies";
+import { useQgStore } from "../src/lib/store";
+import type { AgentStateRecord, AgentStatus, ValidationItem } from "../src/lib/types";
+
+const failures: string[] = [];
+const check = (ok: boolean, message: string) => {
+  if (!ok) failures.push(message);
+};
+
+const HECTOR = "e8647bea-acaa-48eb-b05f-8ce95ced5caa";
+const [first, second] = SEED_WORLD.agents.filter((agent) => agent.id !== HECTOR);
+const at = (minutes: number) => new Date(Date.UTC(2026, 2, 2, 9, minutes)).toISOString();
+
+function state(agentId: string, status: AgentStatus, minutes: number, question: string | null = null): AgentStateRecord {
+  return {
+    agentId, status, needsInput: status === "needs_input", summary: "Point.", reason: "", source: "test",
+    link: null, question, observedAt: at(minutes), expiresAt: null, seenAt: null,
+  };
+}
+
+const file = (agentId: string): ValidationItem => ({
+  id: "file-1", agentId, title: "Dossier", summary: "", link: null, kind: "autre",
+  status: "pending", leoComment: "", createdAt: at(0), decidedAt: null,
+});
+
+function checkRule() {
+  const asking = state(first.id, "needs_input", 10, "Oui ou non ?");
+  check(isAwaitingLeo(first.id, asking, []), "a question does not queue");
+  check(isAwaitingLeo(first.id, settleReplied(asking, at(9)), []), "an older message removed the agent");
+  check(!isAwaitingLeo(first.id, settleReplied(asking, at(11)), []), "a reply after the question does not remove");
+  check(!isAwaitingLeo(first.id, settleReplied(asking, at(11).replace("Z", "+00:00")), []), "database timestamps are misread");
+  check(isAwaitingLeo(first.id, settleReplied(state(first.id, "needs_input", 12, "Et ça ?"), at(11)), []), "a newer question does not return");
+  check(isAwaitingLeo(first.id, settleReplied(asking, at(11)), [file(first.id)]), "a reply decided a formal validation");
+  check(!isAwaitingLeo(second.id, undefined, [file(first.id)]), "another agent's file queued this one");
+}
+
+async function checkQueries() {
+  const calls: string[][] = [];
+  const rows: Record<string, Array<{ created_at: string }>> = { leo_messages: [{ created_at: at(11) }], agent_messages: [] };
+  const fake = {
+    from(table: string) {
+      const filters = [table];
+      calls.push(filters);
+      const query = {
+        select: () => query,
+        eq: (column: string, value: unknown) => (filters.push(`${column}=${value}`), query),
+        in: (column: string, values: string[]) => (filters.push(`${column} in ${values}`), query),
+        gte: (column: string, value: string) => (filters.push(`${column}>=${value}`), query),
+        order: () => query,
+        limit: () => Promise.resolve({ data: rows[table], error: null }),
+      };
+      return query;
+    },
+  } as unknown as SupabaseClient;
+  const replies = await loadReplies(fake, "world", [state(first.id, "needs_input", 10), state(second.id, "working", 10)]);
+  check(replies[first.id] === at(11) && !(second.id in replies), "persisted reply not returned");
+  check(calls.length === 2, "only asking agents should be queried");
+  const leo = calls.find((call) => call[0] === "leo_messages")!;
+  for (const filter of [`target_agent_id=${first.id}`, "imported=false", `created_at>=${at(10)}`, "kind in answer,chat,instruction,validation_decision"]) {
+    check(leo.includes(filter), `leo_messages: missing ${filter}`);
+  }
+  const mirror = calls.find((call) => call[0] === "agent_messages")!;
+  for (const filter of [`agent_id=${first.id}`, "role=user", "source=qg3d"]) check(mirror.includes(filter), `agent_messages: missing ${filter}`);
+}
+
+/** The server thread keeps the delivered message and hides the signal. */
+async function checkThread() {
+  const row = (id: string, content: string) => ({ id, content, role: "assistant", created_at: at(Number(id)) });
+  const fake = {
+    from(table: string) {
+      const data = table === "agent_messages" ? [row("1", "[peer_contact] {}"), row("2", "Bien reçu.")] : [];
+      const query = {
+        select: () => query,
+        eq: () => query,
+        in: () => query,
+        order: () => query,
+        limit: () => Promise.resolve({ data, error: null }),
+        then: (done: (result: { data: never[]; error: null }) => void) => done({ data: [], error: null }),
+      };
+      return query;
+    },
+  } as unknown as SupabaseClient;
+  const thread = await loadThread({ supabase: fake, worldId: "world" }, first.id);
+  check(thread?.map((message) => message.body).join() === "Bien reçu.", "the thread shows a signal or loses a message");
+}
+
+async function checkStore() {
+  const store = () => useQgStore.getState();
+  const world = (states: AgentStateRecord[], replies: Record<string, string> = {}) =>
+    store().applyWorld({
+      demo: false, staleHours: 4, agents: SEED_WORLD.agents, states, replies, messages: [], events: [],
+      validations: [], leoMessages: [], inbox: [], liveData: {},
+    });
+  const queued = (id: string) => isAwaitingLeo(id, store().states[id], store().validations);
+  store().hydrate();
+  const asking = state(first.id, "needs_input", 10, "Oui ou non ?");
+  world([asking]);
+  const realFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response("{}", { status: 500 });
+    check((await store().answerSpeaker("answer", "oui")) === false && queued(first.id), "a failed send removed the agent");
+    globalThis.fetch = async () => {
+      throw new Error("offline");
+    };
+    check((await store().answerSpeaker("answer", "oui")) === false && queued(first.id), "an offline send removed the agent");
+    globalThis.fetch = async () => Response.json({ ok: true, id: "row" });
+    check((await store().answerSpeaker("answer", "oui")) === true && !queued(first.id), "a sent answer left the agent queued");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  world([asking]);
+  check(!queued(first.id), "a refresh brought an answered agent back");
+  // Another device, or after a reload: only what the server says.
+  useQgStore.setState({ repliedAt: {} });
+  world([asking], { [first.id]: at(11) });
+  check(!queued(first.id), "a persisted reply is ignored after a reload");
+  world([state(first.id, "needs_input", 12, "Autre question ?")], { [first.id]: at(11) });
+  check(queued(first.id), "a newer question stays hidden");
+}
+
+/** Nobody leaves their desk, whatever the hour; only Hector's desk is in Léo's office. */
+function checkPlacement() {
+  const statuses: AgentStatus[] = ["waiting_work", "done", "on_break", "offline", "working", "error"];
+  let status: AgentStatus = "waiting_work";
+  let asker = "";
+  setLiveReader((id) => ({
+    status: id === asker ? "needs_input" : status,
+    observedAt: new Date().toISOString(),
+    needsInput: id === asker,
+  }));
+  useQgStore.setState({ voiceWorldPrimed: true });
+  let now = new Date("2026-03-02T03:00:00").getTime();
+  const run = (seconds: number) => {
+    for (let t = 0; t < seconds; t += 0.25) {
+      now += 250;
+      tickOffice(0.25, now);
+    }
+  };
+  const atDesk = (id: string) => {
+    const runtime = getRuntime(id)!;
+    const desk = DESK_BY_ID.get(SEED_WORLD.agents.find((agent) => agent.id === id)!.deskSlot)!;
+    return runtime.visible && runtime.pose === "sit" && Math.hypot(runtime.x - desk.seatX, runtime.z - desk.seatZ) < 0.01;
+  };
+  const inOffice = () =>
+    SEED_WORLD.agents.filter((agent) => {
+      const runtime = getRuntime(agent.id)!;
+      return pointInAabb(runtime.x, runtime.z, ZONE_BOUNDS.leo);
+    }).map((agent) => agent.id);
+
+  // Léo just answered above: Hector does not leave his side to carry it over.
+  run(1);
+  check(atDesk(HECTOR), "Hector left on an errand after Léo's answer");
+
+  for (const hour of ["03:00", "08:10", "12:30", "15:00", "23:30"]) {
+    now = new Date(`2026-03-02T${hour}:00`).getTime();
+    for (const next of statuses) {
+      status = next;
+      run(30);
+      check(SEED_WORLD.agents.every((agent) => atDesk(agent.id)), `${hour} ${next}: someone left their desk`);
+      check(inOffice().join() === HECTOR, `${hour} ${next}: Léo's office holds ${inOffice()}`);
+    }
+  }
+  asker = first.id;
+  run(40);
+  check(waitingAgentIds().join() === first.id && inOffice().includes(first.id), "the asking agent does not come");
+  asker = "";
+  run(1);
+  check(getRuntime(first.id)!.pose === "walk", "an answered agent does not walk back");
+  run(40);
+  check(atDesk(first.id), "an answered agent is not back");
+
+  // Signals from production or an old tab move nobody and are not chat messages.
+  const signals = [
+    `[peer_contact] ${JSON.stringify({ from: first.id, to: [HECTOR], summary: "Point" })}`,
+    `[peer_contact] ${JSON.stringify({ from: first.id, to: [second.id, HECTOR], summary: "Point" })}`,
+    `[npc_action] ${JSON.stringify({ agent: first.id, type: "send_mail" })}`,
+    "[global_meeting] Point d'équipe",
+  ];
+  signals.forEach((content, index) => {
+    useQgStore.getState().ingestMessage({
+      id: `signal-${index}`, agentId: first.id, role: "assistant", content,
+      source: "qg3d-peer", attachments: [], createdAt: new Date().toISOString(),
+    });
+  });
+  run(5);
+  check(SEED_WORLD.agents.every((agent) => atDesk(agent.id)), "a signal moved someone");
+  check(!useQgStore.getState().messages[first.id]?.length, "a signal shows as a message");
+  check(DESKS.filter((desk) => desk.room === "leo").length === 1, "more than one agent desk in Léo's office");
+}
+
+async function main() {
+  checkRule();
+  await checkQueries();
+  await checkThread();
+  await checkStore();
+  checkPlacement();
+  console.log(JSON.stringify({ failures: [...new Set(failures)] }, null, 2));
+  process.exit(failures.length > 0 ? 1 : 0);
+}
+
+void main();

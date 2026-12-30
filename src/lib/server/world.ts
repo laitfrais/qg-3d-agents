@@ -6,6 +6,7 @@ import { safeAvatarUrl } from "@/lib/ingest-validate";
 import { SEED_LEO_MESSAGES, SEED_VALIDATIONS } from "@/lib/seed-office";
 import { SEED_TEAM } from "@/lib/seed-team";
 import { SEED_WORLD } from "@/lib/seed-world";
+import { loadReplies } from "@/lib/server/replies";
 import { readTeamFixture } from "@/lib/server/team-fixture";
 import { mapTeamRows } from "@/lib/team";
 import { normalizeStatus } from "@/lib/status";
@@ -27,6 +28,8 @@ export type WorldSnapshot = {
   staleHours: number;
   agents: AgentRecord[];
   states: AgentStateRecord[];
+  /** Agent id to Léo's latest reply since its question. */
+  replies?: Record<string, string>;
   messages: ChatMessage[];
   events: ActivityEvent[];
   validations: ValidationItem[];
@@ -150,6 +153,8 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     seenAt: row.seen_at ? String(row.seen_at) : null,
   }));
 
+  const replies = await loadReplies(supabase, worldId, states);
+
   const messages: ChatMessage[] = [...(messagesRes.data ?? [])].reverse().map((row) => ({
     id: String(row.id),
     agentId: String(row.agent_id),
@@ -199,6 +204,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     staleHours: staleHours(),
     agents,
     states,
+    replies,
     messages,
     events,
     validations,

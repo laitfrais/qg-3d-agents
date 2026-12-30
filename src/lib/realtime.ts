@@ -11,6 +11,7 @@ type WorldPayload = {
   staleHours: number;
   agents: AgentRecord[];
   states: AgentStateRecord[];
+  replies?: Record<string, string>;
   messages: ChatMessage[];
   events: ActivityEvent[];
   validations: ValidationItem[];
@@ -89,7 +90,7 @@ export function startRealtime(): () => void {
     source.addEventListener("message", (event) => {
       const row = JSON.parse((event as MessageEvent).data) as Record<string, unknown>;
       const mapped = mapMessage(row);
-      if (mapped.agentId) useQgStore.getState().ingestMessage(mapped, false);
+      if (mapped.agentId) useQgStore.getState().ingestMessage(mapped);
       refreshThreads();
     });
     source.addEventListener("chat", () => refreshThreads());

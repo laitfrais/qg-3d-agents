@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import { laterOf, settleReplied } from "./awaiting";
 import { stateMark, stateMessageId, type Announcement } from "./announce";
 import {
   applyInboxAction,
@@ -18,19 +19,12 @@ import { SEED_LEO_MESSAGES, SEED_VALIDATIONS } from "./seed-office";
 import { SEED_WORLD } from "./seed-world";
 import { setExtraObstacles } from "./nav-grid";
 import { assignTeamSlots, teamChairBox, teamDeskBox } from "./team-slots";
-import { isInternalSignal, parseSignal, signalIsFresh } from "./signals";
+import { isInternalSignal } from "./signals";
 import { effectiveLiveStatus, normalizeStatus } from "./status";
 import {
-  getContact,
-  getMeeting,
   initOfficeSim,
-  markAnswered,
   setLiveReader,
   setWorldReady,
-  startContact,
-  startGlobalMeeting,
-  startHectorErrand,
-  startNpcAction,
 } from "./office-sim";
 import type {
   ActivityEvent,
@@ -94,7 +88,6 @@ type QgState = {
   actionsOpen: boolean;
   demoOpen: boolean;
   unread: Record<string, number>;
-  bannerTick: number;
   hydrate: () => void;
   selectAgent: (id: string | null) => void;
   selectScreen: (id: string | null) => void;
@@ -108,11 +101,16 @@ type QgState = {
   setDemoOpen: (open: boolean) => void;
   markRead: (agentId: string) => void;
   applyRemoteState: (state: AgentStateRecord) => void;
+  /** Agent id to Léo's latest reply: persisted ones, plus those just sent from this tab. */
+  repliedAt: Record<string, string>;
+  /** Call once a message is accepted. `questionAt`: the report that was on screen when Léo wrote. */
+  markReplied: (agentId: string, questionAt: string | undefined) => void;
   applyWorld: (world: {
     demo: boolean;
     staleHours: number;
     agents: AgentRecord[];
     states: AgentStateRecord[];
+    replies?: Record<string, string>;
     messages: ChatMessage[];
     events: ActivityEvent[];
     validations: ValidationItem[];
@@ -122,17 +120,13 @@ type QgState = {
     teamMembers?: TeamMember[];
   }) => void;
   setLoadError: (error: string | null) => void;
-  ingestMessage: (message: ChatMessage, replaySignals: boolean) => void;
+  ingestMessage: (message: ChatMessage) => void;
   setAgentStatus: (agentId: string, status: AgentStatus, summary?: string) => void;
   sendLocalChat: (agentId: string, content: string) => string;
   simulateReply: (agentId: string, content: string) => void;
-  triggerContact: (from: string, to: string[], summary: string) => void;
-  triggerAction: (agentId: string, type: string) => void;
-  triggerMeeting: (reason: string) => void;
-  bumpBanner: () => void;
   openDesk: (panel: DeskPanel) => void;
-  answerSpeaker: (action: "approve" | "reject" | "answer", body: string) => Promise<void>;
-  decideValidation: (id: string, status: "approved" | "rejected" | "changes_requested", comment: string) => Promise<void>;
+  answerSpeaker: (action: "approve" | "reject" | "answer", body: string) => Promise<boolean>;
+  decideValidation: (id: string, status: "approved" | "rejected" | "changes_requested", comment: string) => Promise<boolean>;
   sendGrokChat: (body: string) => Promise<string>;
   voiceListening: boolean;
   voiceTranscript: string;
@@ -170,6 +164,21 @@ function saveReads(reads: Record<string, string>) {
 function placeTeamDesks(members: TeamMember[]) {
   const used = [...assignTeamSlots(members).values()].sort((a, b) => a.id.localeCompare(b.id));
   setExtraObstacles(used.map(teamDeskBox), used.map(teamChairBox));
+}
+
+/** Null when the server did not record it. */
+async function postToLeoApi(path: string, payload: unknown): Promise<{ id?: string } | null> {
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) return null;
+    return (await response.json().catch(() => ({}))) as { id?: string };
+  } catch {
+    return null;
+  }
 }
 
 function countUnread(messages: ChatMessage[], lastRead: string | undefined): number {
@@ -294,7 +303,6 @@ export const useQgStore = create<QgState>((set, get) => ({
   actionsOpen: false,
   demoOpen: false,
   unread: {},
-  bannerTick: 0,
   voiceListening: false,
   voiceTranscript: "",
   voiceTargetId: null,
@@ -343,9 +351,12 @@ export const useQgStore = create<QgState>((set, get) => ({
     for (const agent of world.agents) {
       unread[agent.id] = countUnread(grouped[agent.id] ?? [], reads[agent.id]);
     }
+    const repliedAt = { ...get().repliedAt };
+    for (const [agentId, at] of Object.entries(world.replies ?? {})) repliedAt[agentId] = laterOf(repliedAt[agentId], at)!;
+    const states = world.states.map((state) => settleReplied(state, repliedAt[state.agentId]));
     const spokenKeys = { ...get().spokenKeys };
     if (!get().voiceWorldPrimed) {
-      for (const state of world.states) {
+      for (const state of states) {
         spokenKeys[stateMark(state)] = "seen";
       }
       for (const item of world.validations) spokenKeys[`validation:${item.id}`] = item.status;
@@ -365,7 +376,8 @@ export const useQgStore = create<QgState>((set, get) => ({
       loadError: world.demo ? null : world.agents.length === 0 ? "aucun_agent" : null,
       staleHours: world.staleHours,
       agents: world.agents.length > 0 ? world.agents : get().agents,
-      states: Object.fromEntries(world.states.map((state) => [state.agentId, state])),
+      repliedAt,
+      states: Object.fromEntries(states.map((state) => [state.agentId, state])),
       messages: grouped,
       events: world.events,
       validations: world.validations,
@@ -436,20 +448,20 @@ export const useQgStore = create<QgState>((set, get) => ({
   },
 
   applyRemoteState: (state) => {
-    set({ states: { ...get().states, [state.agentId]: state } });
+    set({ states: { ...get().states, [state.agentId]: settleReplied(state, get().repliedAt[state.agentId]) } });
   },
 
-  ingestMessage: (message, replaySignals) => {
-    const signal = parseSignal(message.content);
-    if (signal) {
-      if (replaySignals || signalIsFresh(message.createdAt)) {
-        if (signal.kind === "peer_contact") startContact(signal.from, signal.to, signal.summary);
-        if (signal.kind === "npc_action") startNpcAction(signal.agent, signal.type);
-        if (signal.kind === "global_meeting") startGlobalMeeting(signal.reason);
-        set({ bannerTick: get().bannerTick + 1 });
-      }
-      return;
-    }
+  repliedAt: {},
+  markReplied: (agentId, questionAt) => {
+    if (!questionAt) return;
+    const repliedAt = { ...get().repliedAt, [agentId]: laterOf(get().repliedAt[agentId], questionAt)! };
+    const state = get().states[agentId];
+    set({ repliedAt, states: state ? { ...get().states, [agentId]: settleReplied(state, repliedAt[agentId]) } : get().states });
+  },
+
+  ingestMessage: (message) => {
+    // Internal signals are not messages, and nobody leaves their desk for them.
+    if (isInternalSignal(message.content)) return;
     const current = get().messages[message.agentId] ?? [];
     if (current.some((item) => item.id === message.id)) return;
     const next = [...current, message].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -496,9 +508,9 @@ export const useQgStore = create<QgState>((set, get) => ({
       attachments: [],
       createdAt: new Date().toISOString(),
     };
-    get().ingestMessage(message, true);
+    get().ingestMessage(message);
+    get().markReplied(agentId, get().states[agentId]?.observedAt);
     get().setAgentStatus(agentId, "working", "Traite ton message.");
-    startHectorErrand(agentId);
     window.setTimeout(() => {
       get().simulateReply(
         agentId,
@@ -518,31 +530,19 @@ export const useQgStore = create<QgState>((set, get) => ({
       attachments: [],
       createdAt: new Date().toISOString(),
     };
-    get().ingestMessage(message, true);
+    get().ingestMessage(message);
     get().setAgentStatus(agentId, "done", "Réponse envoyée dans le fil.");
   },
 
-  triggerContact: (from, to, summary) => {
-    startContact(from, to, summary);
-    set({ bannerTick: get().bannerTick + 1 });
-  },
-  triggerAction: (agentId, type) => {
-    startNpcAction(agentId, type);
-    set({ bannerTick: get().bannerTick + 1 });
-  },
-  triggerMeeting: (reason) => {
-    startGlobalMeeting(reason);
-    set({ bannerTick: get().bannerTick + 1 });
-  },
-  bumpBanner: () => set({ bannerTick: get().bannerTick + 1 }),
   openDesk: (panel) => set({ deskPanel: panel }),
 
   answerSpeaker: async (action, body) => {
     const { speakerAgentId } = await import("./office-sim");
     const agentId = speakerAgentId();
-    if (!agentId) return;
+    if (!agentId) return false;
     const text = body.trim() || (action === "approve" ? "Validé." : action === "reject" ? "Refusé." : "");
-    if (!text) return;
+    if (!text) return false;
+    const questionAt = get().states[agentId]?.observedAt;
     const message: LeoMessage = {
       id: `leo-${Date.now()}`,
       targetAgentId: agentId,
@@ -554,34 +554,21 @@ export const useQgStore = create<QgState>((set, get) => ({
       deliveredAt: null,
     };
     if (!get().demoMode) {
-      const response = await fetch("/api/leo/reply", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ agentId, action, body: text }),
-      });
-      const data = (await response.json().catch(() => ({}))) as { id?: string };
+      const data = await postToLeoApi("/api/leo/reply", { agentId, action, body: text });
+      if (!data) return false;
       if (data.id) message.id = data.id;
     }
-    get().setAgentStatus(agentId, "working", "Réponse transmise.");
-    markAnswered(agentId);
-    startHectorErrand(agentId);
+    get().markReplied(agentId, questionAt);
     set({ leoMessages: [...get().leoMessages, message], deskPanel: "reply" });
+    return true;
   },
 
   decideValidation: async (id, status, comment) => {
     const current = get().validations.find((item) => item.id === id);
-    if (!current) return;
+    if (!current) return false;
     const decidedAt = new Date().toISOString();
-    let recorded = true;
-    if (!get().demoMode) {
-      const response = await fetch("/api/leo/validation", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id, status, comment }),
-      });
-      recorded = response.ok;
-    }
-    startHectorErrand(current.agentId);
+    const questionAt = get().states[current.agentId]?.observedAt;
+    if (!get().demoMode && !(await postToLeoApi("/api/leo/validation", { id, status, comment }))) return false;
     const message: LeoMessage = {
       id: `leo-val-${Date.now()}`,
       targetAgentId: current.agentId,
@@ -598,12 +585,11 @@ export const useQgStore = create<QgState>((set, get) => ({
       ),
       leoMessages: [...get().leoMessages, message],
     });
-    // Nothing else to decide for this agent: they leave the queue and walk back.
+    // The decision also answers the question; other pending files keep the agent in the queue.
+    get().markReplied(current.agentId, questionAt);
     const more = get().validations.some((item) => item.agentId === current.agentId && item.status === "pending");
-    if (recorded && !more) {
-      if (get().demoMode) get().setAgentStatus(current.agentId, "working", "Dossier traité.");
-      markAnswered(current.agentId);
-    }
+    if (!more && get().demoMode) get().setAgentStatus(current.agentId, "working", "Dossier traité.");
+    return true;
   },
 
   sendGrokChat: async (body) => {
@@ -686,6 +672,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       deliveredAt: null,
     };
 
+    const questionAt = routed.target.kind === "agent" ? get().states[routed.target.id]?.observedAt : undefined;
     if (!get().demoMode) {
       const endpoint =
         routed.target.kind === "grok" ? "/api/leo/chat" : atDesk ? "/api/leo/reply" : "/api/leo/instruction";
@@ -695,21 +682,16 @@ export const useQgStore = create<QgState>((set, get) => ({
           : atDesk
             ? { agentId: routed.target.id, action: "answer", body: routed.body }
             : { agentId: routed.target.id, body: routed.body };
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = (await response.json().catch(() => ({}))) as { id?: string };
+      const data = await postToLeoApi(endpoint, payload);
+      if (!data) {
+        set({ voiceListening: false, voiceTranscript: routed.body, voiceStatus: "idle", voiceLine: "Échec de l'envoi, réessaie." });
+        return;
+      }
       if (data.id) message.id = data.id;
     }
 
-    if (routed.target.kind === "agent" && atDesk) {
-      get().setAgentStatus(routed.target.id, "working", "Réponse transmise.");
-      markAnswered(routed.target.id);
-      startHectorErrand(routed.target.id);
-    } else if (routed.target.kind === "agent") {
-      startHectorErrand(routed.target.id);
+    if (routed.target.kind === "agent") {
+      get().markReplied(routed.target.id, questionAt);
     }
 
     const event: ActivityEvent = {
@@ -793,12 +775,4 @@ export function displayStatusOf(agentId: string): ReturnType<typeof effectiveLiv
   const state = useQgStore.getState().states[agentId];
   if (!state) return "waiting_work";
   return effectiveLiveStatus(state.status, state.observedAt);
-}
-
-export function meetingSnapshot() {
-  return getMeeting();
-}
-
-export function contactSnapshot() {
-  return getContact();
 }

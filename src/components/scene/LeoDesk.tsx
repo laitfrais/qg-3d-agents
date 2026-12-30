@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { toast } from "sonner";
 import { LEO_DESK } from "@/lib/office-plan";
 import { effectiveLiveStatus } from "@/lib/status";
+import { isAwaitingLeo } from "@/lib/awaiting";
 import { useQgStore } from "@/lib/store";
 import { DeskLamp, DeskTable, Keyboard, Mug, Plant, profile, Radio } from "./desk/props";
 import { Figurines } from "./desk/figurines";
@@ -325,12 +326,13 @@ function drawMonitor(canvas: HTMLCanvasElement) {
     const live = state.states[agent.id];
     const status = live ? effectiveLiveStatus(live.status, live.observedAt, now) : "waiting_work";
     if (status === "working") active += 1;
-    else if (status === "needs_input") waiting += 1;
+    else if (status === "needs_input") continue;
     else if (status === "on_break") paused += 1;
     else if (status === "done") done += 1;
     else available += 1;
   }
   const pending = state.validations.filter((item) => item.status === "pending").length;
+  waiting = state.agents.filter((agent) => !agent.hidden && isAwaitingLeo(agent.id, state.states[agent.id], state.validations)).length;
   const total = Math.max(state.agents.length, 1);
   const progress = Math.min(1, (active + done) / total);
   const time = new Date(now).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
@@ -364,7 +366,7 @@ function drawMonitor(canvas: HTMLCanvasElement) {
   const rows: Array<[string, string, number]> = [
     ["#4ade80", "Agents actifs", active],
     ["#fb8b4b", "Qui t'attendent", waiting],
-    ["#d9c58f", "Disponibles", available],
+    ["#d9c58f", "En attente de travail", available + done],
     ["#a78bfa", "En pause", paused],
   ];
   rows.forEach(([color, label, value], i) => {

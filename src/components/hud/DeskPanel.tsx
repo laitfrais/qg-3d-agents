@@ -58,6 +58,7 @@ function ReplyBox() {
   const states = useQgStore((state) => state.states);
   const leoMessages = useQgStore((state) => state.leoMessages);
   const answerSpeaker = useQgStore((state) => state.answerSpeaker);
+  const openDesk = useQgStore((state) => state.openDesk);
   const [draft, setDraft] = useState("");
   const [listening, setListening] = useState(false);
   const [tick, setTick] = useState(0);
@@ -100,7 +101,10 @@ function ReplyBox() {
   }
 
   async function reply(action: "approve" | "reject" | "answer", body: string) {
-    await answerSpeaker(action, body);
+    if (!(await answerSpeaker(action, body))) {
+      toast.error("Envoi impossible, réessaie.");
+      return;
+    }
     toast.success(action === "approve" ? "Validation envoyée" : action === "reject" ? "Refus envoyé" : "Réponse envoyée");
     setDraft("");
   }
@@ -145,13 +149,23 @@ function ReplyBox() {
           {listening ? "Dictée en cours…" : "Dictée vocale"}
         </Button>
       ) : null}
+      {files.length > 0 ? (
+        <Button size="sm" variant="outline" className="self-start mobile:shrink-0 mobile:self-stretch" onClick={() => openDesk("validations")}>
+          Dossier à décider : ouvrir
+        </Button>
+      ) : null}
       <div className="flex flex-wrap gap-2 mobile:mt-auto mobile:grid mobile:shrink-0 mobile:grid-cols-3">
-        <Button size="sm" variant="success" onClick={() => void reply("approve", draft || "Validé.")}>
-          Valider
-        </Button>
-        <Button size="sm" variant="danger" onClick={() => void reply("reject", draft || "Refusé.")}>
-          Refuser
-        </Button>
+        {/* A reply never decides a file: that is done in « Dossiers ». */}
+        {fileOnly ? null : (
+          <>
+            <Button size="sm" variant="success" onClick={() => void reply("approve", draft || "Validé.")}>
+              Valider
+            </Button>
+            <Button size="sm" variant="danger" onClick={() => void reply("reject", draft || "Refusé.")}>
+              Refuser
+            </Button>
+          </>
+        )}
         <Button size="sm" disabled={draft.trim().length === 0} onClick={() => void reply("answer", draft)}>
           Répondre
         </Button>
@@ -174,7 +188,10 @@ function ValidationList() {
   const pending = validations.filter((item) => item.status === "pending");
 
   async function decide(id: string, status: "approved" | "rejected" | "changes_requested") {
-    await decideValidation(id, status, comment);
+    if (!(await decideValidation(id, status, comment))) {
+      toast.error("Décision non enregistrée, réessaie.");
+      return;
+    }
     toast.success(
       status === "approved" ? "Dossier validé" : status === "rejected" ? "Dossier refusé" : "Modification demandée",
     );

@@ -5,8 +5,8 @@ export type LiveStatus = Exclude<AgentStatus, "idle" | "offline">;
 export const STATUS_LABEL: Record<DisplayStatus, string> = {
   needs_input: "Attend ta validation",
   working: "En cours",
-  done: "Terminé",
-  waiting_work: "Disponible",
+  done: "En attente de travail",
+  waiting_work: "En attente de travail",
   on_break: "En pause",
   absent: "Absent",
   error: "Bloqué",
@@ -21,6 +21,11 @@ export const STATUS_COLOR: Record<DisplayStatus, string> = {
   absent: "#64748b",
   error: "#f07178",
 };
+
+/** An old report only matters for someone supposedly busy: waiting for work does not go silent. */
+export function showsSilent(status: DisplayStatus, stale: boolean): boolean {
+  return stale && status !== "waiting_work" && status !== "done";
+}
 
 export function normalizeStatus(status: string | null | undefined): AgentStatus {
   if (status === "idle") return "waiting_work";

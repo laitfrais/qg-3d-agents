@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { CHAT_BUCKET, type ThreadAttachment, type ThreadMessage } from "@/lib/chat";
 import { GROK_BOT_ID } from "@/lib/ids";
 import { IMPORT_DUPLICATE_WINDOW_MS, normalizeImportBody } from "@/lib/ingest-validate";
+import { isInternalSignal } from "@/lib/signals";
 import { getServiceClient, resolveWorldId, supabaseConfigured } from "./supabase";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -115,7 +116,7 @@ export async function loadThread({ supabase, worldId }: ChatContext, agentId: st
   const entries: Entry[] = [];
   for (const row of agentRows) {
     // Signaux internes de la scène : jamais affichés dans le fil.
-    if (String(row.content ?? "").startsWith("qg_signal:")) continue;
+    if (isInternalSignal(String(row.content ?? ""))) continue;
     const leoId = row.leo_message_id ? String(row.leo_message_id) : "";
     const leo = leoId ? leoById.get(leoId) : undefined;
     entries.push({

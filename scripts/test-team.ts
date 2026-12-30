@@ -1,7 +1,7 @@
 import { pointInAabb, pointWalkableBase, WALL_BOXES, DOORWAYS, ZONE_BOUNDS, type Aabb } from "../src/lib/building-plan";
 import { FIRST_PERSON_OBSTACLES, FURNITURE, footprint, onFloor, besideSeat } from "../src/lib/furniture-plan";
 import { getExtraSolids, getNavGrid, setExtraObstacles } from "../src/lib/nav-grid";
-import { BREAK_SPOTS, DESKS, SPEAK_SLOT, WAIT_SLOTS } from "../src/lib/office-plan";
+import { DESKS, SPEAK_SLOT, WAIT_SLOTS } from "../src/lib/office-plan";
 import { findPath } from "../src/lib/pathfinding";
 import { SEED_TEAM } from "../src/lib/seed-team";
 import { mapTeamRows, teamDisplayName, teamMemberKey } from "../src/lib/team";
@@ -111,7 +111,6 @@ const grid = getNavGrid();
 const targets = [
   ...DESKS.map((slot) => ({ id: slot.id, x: slot.seatX, z: slot.seatZ })),
   ...DESKS.filter((slot) => ["palajava", "bedrock", "recube"].includes(slot.room)).map((slot) => ({ id: `beside ${slot.id}`, ...besideSeat(slot) })),
-  ...Object.values(BREAK_SPOTS).flat(),
   ...WAIT_SLOTS,
 ];
 for (const target of targets) {
