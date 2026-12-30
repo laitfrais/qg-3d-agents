@@ -668,7 +668,16 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
         <DeskPanel />
         <KpiModal />
         {cameraMode === "fpv" && touch && !sheetOpen ? <Joystick /> : null}
-        <VoiceHud />
+        {/* With a conversation open on desktop, the talk control moves left only as far as the panel requires. */}
+        <div
+          className={
+            selected
+              ? "contents desk:absolute desk:inset-y-0 desk:left-0 desk:block desk:w-[clamp(100%-var(--qg-chat-w)-12px,2*(100%-var(--qg-chat-w)-244px),100%)] desk:[&>div]:max-w-[calc(100%-1rem)]"
+              : "contents"
+          }
+        >
+          <VoiceHud />
+        </div>
         <VoiceReplies />
         {cameraMode === "fpv" && !touch ? (
           <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-lg border border-white/30 bg-[#f6f1e7]/90 px-3 py-1 text-xs text-[#2a2118] backdrop-blur-md mobile:bottom-[calc(var(--qg-nav)+64px)] mobile:w-max mobile:max-w-[calc(100%-1rem)]">

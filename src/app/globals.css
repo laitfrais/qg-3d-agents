@@ -6,6 +6,12 @@
     @slot;
   }
 }
+/* Everything that is not the phone layout above. */
+@custom-variant desk {
+  @media (min-width: 768px) and (not ((max-height: 499px) and (orientation: landscape) and (pointer: coarse))) and (not ((max-width: 1023px) and (orientation: portrait) and (pointer: coarse))) {
+    @slot;
+  }
+}
 @custom-variant touch {
   @media (pointer: coarse) and (hover: none) {
     @slot;
@@ -45,6 +51,8 @@
   --qg-nav: calc(env(safe-area-inset-bottom, 0px) + 60px);
   --qg-sheet-h: min(85dvh, calc(100dvh - var(--qg-top) - var(--qg-nav)));
   --qg-safe-b: env(safe-area-inset-bottom, 0px);
+  /* Desktop conversation panel: left edge at 62% or further right, never under 460px, at most 1.6x that. */
+  --qg-chat-w: clamp(460px, 38vw - 12px, 736px);
 }
 
 /* With the keyboard open, sheets stand on it and take all the height left. */

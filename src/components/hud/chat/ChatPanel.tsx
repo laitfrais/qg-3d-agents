@@ -148,7 +148,7 @@ function Bubble({
   return (
     <div data-chat-message={message.from} className={`flex ${mine ? "justify-end pl-10" : "justify-start pr-10"}`}>
       <div
-        className={`min-w-0 max-w-full rounded-2xl px-3 py-2 text-[13.5px] leading-5 shadow-sm ${
+        className={`min-w-0 max-w-full rounded-2xl px-3 py-2 text-[13.5px] leading-5 shadow-sm desk:px-3.5 desk:text-[15px] desk:leading-6 ${
           mine ? "rounded-br-md bg-[#2a2118] text-[#f6f1e7]" : "rounded-bl-md border border-black/10 bg-[#fffdf8] text-[#2a2118]"
         }`}
       >
@@ -158,7 +158,7 @@ function Bubble({
           ))}
           {body ? <Body text={body} /> : null}
         </div>
-        <div className={`mt-0.5 flex items-center justify-end gap-1 text-[10.5px] ${mine ? "text-[#f6f1e7]/65" : "text-[#7a6651]"}`}>
+        <div className={`mt-0.5 flex items-center justify-end gap-1 text-[10.5px] desk:text-[11px] ${mine ? "text-[#f6f1e7]/65 desk:text-[#f6f1e7]/80" : "text-[#7a6651] desk:text-[#6b5b4b]"}`}>
           <time dateTime={message.createdAt}>{timeFormat.format(new Date(message.createdAt))}</time>
           {status ??
             (mine ? (
@@ -393,7 +393,7 @@ export function ChatPanel({ agentId }: { agentId: string }) {
           setDragging(false);
           addFiles(Array.from(event.dataTransfer.files));
         }}
-        className="pointer-events-auto fixed bottom-16 right-3 top-24 z-30 flex w-[min(460px,calc(100%-1.5rem))] flex-col overflow-hidden rounded-2xl border border-white/50 bg-[#f6f1e7] text-[#2a2118] shadow-2xl outline-none mobile:inset-x-0 mobile:bottom-[var(--qg-kb,0px)] mobile:top-[var(--qg-top)] mobile:z-[45] mobile:w-full mobile:rounded-b-none mobile:rounded-t-3xl mobile:border-x-0 mobile:border-b-0 mobile:pl-[env(safe-area-inset-left)] mobile:pr-[env(safe-area-inset-right)] tight:mobile:top-[calc(env(safe-area-inset-top,0px)+var(--qg-vv-top,0px))] tight:mobile:rounded-none"
+        className="pointer-events-auto fixed bottom-16 right-3 top-24 z-30 flex w-[min(460px,calc(100%-1.5rem))] desk:w-[var(--qg-chat-w)] flex-col overflow-hidden rounded-2xl border border-white/50 bg-[#f6f1e7] text-[#2a2118] shadow-2xl outline-none mobile:inset-x-0 mobile:bottom-[var(--qg-kb,0px)] mobile:top-[var(--qg-top)] mobile:z-[45] mobile:w-full mobile:rounded-b-none mobile:rounded-t-3xl mobile:border-x-0 mobile:border-b-0 mobile:pl-[env(safe-area-inset-left)] mobile:pr-[env(safe-area-inset-right)] tight:mobile:top-[calc(env(safe-area-inset-top,0px)+var(--qg-vv-top,0px))] tight:mobile:rounded-none"
       >
         <span aria-hidden className="mx-auto mt-1.5 hidden h-1 w-10 shrink-0 rounded-full bg-black/20 mobile:block tight:!hidden" />
         <header className="border-b border-black/10 px-3 py-2 tight:mobile:py-1">
@@ -506,7 +506,7 @@ export function ChatPanel({ agentId }: { agentId: string }) {
               />
             ))}
             {pendingQuestion ? (
-              <div data-chat-question className="mr-10 w-fit max-w-full rounded-2xl rounded-bl-md border border-dashed border-[#b45309] bg-[#fff4d6] px-3 py-2 text-[13.5px] leading-5">
+              <div data-chat-question className="mr-10 w-fit max-w-full rounded-2xl rounded-bl-md border border-dashed border-[#b45309] bg-[#fff4d6] px-3 py-2 text-[13.5px] leading-5 desk:px-3.5 desk:text-[15px] desk:leading-6">
                 <p className="text-[10.5px] font-semibold text-[#b45309]">Question en attente</p>
                 <Body text={pendingQuestion} />
               </div>
