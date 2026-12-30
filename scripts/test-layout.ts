@@ -111,18 +111,35 @@ function checkPlacement() {
   }
 }
 
-/** No waiting room; every Recube team on the east side, Léo's life and Vilaoui on the west. */
+/** No waiting room, no new room, and each room in its place on the three rows. */
 function checkRooms() {
   const labels = Object.values(ZONE_LABELS).join(" | ");
   check(!/antichambre|salle d.attente/i.test(labels), "the waiting room still has a label");
   check(!("direction" in ZONE_BOUNDS) && !("direction" in ZONE_LABELS), "the waiting room is still a room");
   check(!DOORWAYS.some((door) => door.rooms.includes("direction")), "a door still opens on the waiting room");
   check(!FURNITURE.some((piece) => piece.room === "direction" || piece.id.startsWith("dir-")), "waiting room furniture remains");
-  for (const [rooms, sign] of [[["recube", "bedrock", "palajava"], 1], [["perso", "vilaoui"], -1]] as const) {
-    for (const id of rooms) {
+  const rows: Array<[string, string[]]> = [
+    ["north", ["palajava", "recube", "bedrock"]],
+    ["middle", ["perso", "leo", "vilaoui"]],
+    ["south", ["pause", "meeting", "detente"]],
+  ];
+  const rowZ: Record<string, [number, number]> = { north: [-12.6, -6.8], middle: [-5.4, 2.8], south: [4.8, 10.8] };
+  for (const [name, rooms] of rows) {
+    const [minZ, maxZ] = rowZ[name];
+    rooms.forEach((id, column) => {
       const room = ZONE_BOUNDS[id];
-      check(Math.min(room.minX * sign, room.maxX * sign) > 5, `${id}: on the wrong side`);
-    }
+      check(room.minZ >= minZ && room.maxZ <= maxZ, `${id}: not in the ${name} row`);
+      const x = (room.minX + room.maxX) / 2;
+      // West, centre, east.
+      check(column === 0 ? x < -5.2 : column === 1 ? Math.abs(x) < 0.1 : x > 5.2, `${id}: wrong place in the ${name} row`);
+    });
+  }
+  const expected = [...rows.flatMap(([, rooms]) => rooms), "waiting", "corridor"].sort().join();
+  check(Object.keys(ZONE_BOUNDS).sort().join() === expected, "a room was added or removed");
+  for (const screen of SEED_WORLD.screens) {
+    const id = screen.id === "scr-agenda" ? "meeting" : screen.zoneId;
+    const room = ZONE_BOUNDS[id];
+    check(pointInAabb(screen.x, screen.z, room, 0.3), `${screen.id}: not in room ${id}`);
   }
   for (const slot of DESKS) {
     const room = ZONE_BOUNDS[slot.room];
@@ -249,7 +266,7 @@ function checkPlan() {
     ...MEETING_SLOTS,
     ...Object.values(MAILBOXES).map((box) => ({ id: box.id, x: box.standX, z: box.standZ })),
     ...BREAK_SPOTS.exit,
-    { id: "detente", x: 0, z: -8.5 },
+    { id: "detente", x: 9, z: 7.6 },
     { id: "side corridor west", x: -11.8, z: -1.3 },
     { id: "side corridor east", x: 11.8, z: -1.3 },
   ];

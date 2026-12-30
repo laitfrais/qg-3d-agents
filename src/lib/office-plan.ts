@@ -74,15 +74,15 @@ export const DESKS: DeskSlot[] = [
   // Chef de cabinet: in Léo's office, facing Hector's twin spot.
   desk("direction-01", "direction", -3.15, -1.85, Math.PI, "leo"),
   desk("leo-hector", "leo", 3.15, -1.85, Math.PI),
-  desk("vilaoui-01", "vilaoui", -10.6, -10.7, 0),
-  desk("vilaoui-02", "vilaoui", -7.4, -10.7, 0),
-  desk("vilaoui-03", "vilaoui", -10.6, -8.7, 0),
-  desk("vilaoui-04", "vilaoui", -7.4, -8.7, 0),
+  desk("vilaoui-01", "vilaoui", 6.75, -3.7, 0),
+  desk("vilaoui-02", "vilaoui", 9.25, -3.7, 0),
+  desk("vilaoui-03", "vilaoui", 6.75, -1.5, 0),
+  desk("vilaoui-04", "vilaoui", 9.25, -1.5, 0),
   desk("bedrock-pb-01", "bedrock", 7.2, -10.3, Math.PI),
   desk("bedrock-ng-01", "bedrock", 10.7, -10.3, Math.PI),
-  desk("palajava-01", "palajava", 8, -1.5, Math.PI),
-  desk("recube-ops-01", "recube", 7.3, 7.5, Math.PI),
-  desk("recube-ops-02", "recube", 10.7, 7.5, Math.PI),
+  desk("palajava-01", "palajava", -9, -10.2, Math.PI),
+  desk("recube-ops-01", "recube", -1.8, -10.2, Math.PI),
+  desk("recube-ops-02", "recube", 1.8, -10.2, Math.PI),
   desk("perso-01", "perso", -10.24, -1.7, Math.PI / 2),
 ];
 
@@ -131,9 +131,9 @@ export const BREAK_SPOTS: Record<string, StandSlot[]> = {
     { id: "lunch-4", x: -6.3, z: 8.8, yaw: -Math.PI / 2 },
   ],
   relax: [
-    { id: "relax-1", x: -3.3, z: -8.3, yaw: 2.4 },
-    { id: "relax-2", x: 3.3, z: -8.3, yaw: -2.4 },
-    { id: "relax-3", x: 0, z: -8.5, yaw: Math.PI },
+    { id: "relax-1", x: 6.6, z: 7.5, yaw: 0.95 },
+    { id: "relax-2", x: 11.4, z: 7.5, yaw: -0.95 },
+    { id: "relax-3", x: 9, z: 7.6, yaw: 0 },
   ],
   outdoor: [
     { id: "out-1", x: -11.8, z: 4.3, yaw: -Math.PI / 2 },

@@ -153,23 +153,27 @@ export const DECOR: Furnishing[] = [
   rug("leo-rug", "leo", 3.4, { x: 0, z: -1.7, y: 0.022, tint: "#8a6236" }),
   item("speak-rug", "leo", "rug", "ruground", { width: 1.7 }, { x: 0, z: 0.5, y: 0.025, tint: "#d6b25e" }),
 
-  // Salle PalaJava
-  seat("java-sofa", "palajava", "loungesofa", 1.6, { x: 8, z: -4.9, tint: "#9a3412" }),
-  coffeeTable("java-table", "palajava", { x: 8, z: -4.0 }),
-  shelf("java-shelf", "palajava", "bookcaseopen", { x: 10.39, z: -3.6, rotY: W, tint: "#9a3412" }),
-  plant("java-plant", "palajava", "plantsmall1", 0.7, { x: 10.35, z: 2.3, tint: "#ff5c00" }),
-  rug("java-rug", "palajava", 2.0, { x: 8, z: -1.6, tint: "#ff5c00" }),
-  custom("java-huddle", "palajava", "decor", "table", [0.9, 0.74, 0.9], { x: 9.6, z: 1.3 }),
-  chair("java-huddle-chair-w", "palajava", { x: 8.78, z: 1.3, rotY: E, tint: "#9a3412" }),
-  chair("java-huddle-chair-n", "palajava", { x: 9.6, z: 0.48, tint: "#9a3412" }),
-  plant("java-plant-2", "palajava", "pottedplant", 1.1, { x: 5.6, z: 2.3 }),
-  shelf("java-shelf-w", "palajava", "bookcaseclosed", { x: 5.6, z: -3.7, rotY: E, tint: "#9a3412" }),
+  // Salle PalaJava: one desk facing the door, a sofa on the west wall, a huddle table.
+  seat("java-sofa", "palajava", "loungesofa", 1.6, { x: -12.3, z: -9.4, rotY: E, tint: "#9a3412" }),
+  coffeeTable("java-table", "palajava", { x: -11.25, z: -9.4, rotY: E }),
+  shelf("java-shelf", "palajava", "bookcaseopen", { x: -5.6, z: -10.9, rotY: W, tint: "#9a3412" }),
+  shelf("java-shelf-2", "palajava", "bookcaseclosed", { x: -5.6, z: -9.9, rotY: W, tint: "#9a3412" }),
+  plant("java-plant", "palajava", "plantsmall1", 0.7, { x: -12.35, z: -7.3, tint: "#ff5c00" }),
+  plant("java-plant-2", "palajava", "pottedplant", 1.1, { x: -12.3, z: -12.1 }),
+  custom("java-huddle", "palajava", "decor", "table", [0.9, 0.74, 0.9], { x: -6.7, z: -8.7 }),
+  chair("java-huddle-chair-w", "palajava", { x: -7.52, z: -8.7, rotY: E, tint: "#9a3412" }),
+  chair("java-huddle-chair-n", "palajava", { x: -6.7, z: -9.52, tint: "#9a3412" }),
+  rug("java-rug", "palajava", 2.2, { x: -9, z: -10.3, tint: "#ff5c00" }),
 
-  // Salle Vilaoui: two rows of two desks, storage on the west wall.
-  shelf("vilaoui-shelf", "vilaoui", "bookcaseopen", { x: -12.4, z: -9.7, rotY: E, tint: "#312e81" }),
-  plant("vilaoui-plant", "vilaoui", "plantsmall1", 0.7, { x: -12.35, z: -12.1 }),
-  plant("vilaoui-plant-2", "vilaoui", "plantsmall2", 0.65, { x: -12.35, z: -7.3, tint: "#818cf8" }),
-  rug("vilaoui-rug", "vilaoui", 2.2, { x: -9, z: -9.6, tint: "#818cf8" }),
+  // Salle Vilaoui: two rows of two desks, a meeting corner behind them.
+  shelf("vilaoui-shelf", "vilaoui", "bookcaseopen", { x: 10.39, z: 2.1, rotY: W, tint: "#312e81" }),
+  shelf("vilaoui-shelf-w", "vilaoui", "bookcaseclosed", { x: 5.6, z: -3.7, rotY: E, tint: "#312e81" }),
+  plant("vilaoui-plant", "vilaoui", "plantsmall1", 0.7, { x: 10.35, z: -4.9 }),
+  plant("vilaoui-plant-2", "vilaoui", "pottedplant", 1.1, { x: 5.6, z: 2.3 }),
+  custom("vilaoui-huddle", "vilaoui", "decor", "table", [0.9, 0.74, 0.9], { x: 9.4, z: 1.2 }),
+  chair("vilaoui-huddle-chair-w", "vilaoui", { x: 8.58, z: 1.2, rotY: E, tint: "#818cf8" }),
+  chair("vilaoui-huddle-chair-n", "vilaoui", { x: 9.4, z: 0.38, tint: "#818cf8" }),
+  rug("vilaoui-rug", "vilaoui", 3.4, { x: 8, z: -2.3, tint: "#818cf8" }),
 
   // Salle Bedrock
   shelf("bedrock-shelf", "bedrock", "bookcaseclosed", { x: 12.39, z: -8.6, rotY: W }),
@@ -178,25 +182,26 @@ export const DECOR: Furnishing[] = [
   rug("bedrock-rug-pb", "bedrock", 1.6, { x: 7.2, z: -10.5, tint: "#ff5c00" }),
   rug("bedrock-rug-ng", "bedrock", 1.6, { x: 10.7, z: -10.5, tint: "#6864ff" }),
 
-  // Salle Détente, behind the north corridor: a lounge around one table.
-  seat("det-sofa", "detente", "loungesofa", 1.9, { x: 0, z: -12.04, tint: "#4b7f74" }),
-  coffeeTable("det-table", "detente", { x: 0, z: -10.9 }),
-  seat("det-chair-w", "detente", "loungechair", 0.9, { x: -1.35, z: -10.9, rotY: E, tint: "#4b7f74" }),
-  seat("det-chair-e", "detente", "loungechair", 0.9, { x: 1.35, z: -10.9, rotY: W, tint: "#4b7f74" }),
-  shelf("det-shelf-w", "detente", "bookcaseopen", { x: -4.77, z: -10, rotY: E }),
-  shelf("det-shelf-e", "detente", "bookcaseclosed", { x: 4.77, z: -10, rotY: W }),
-  plant("det-plant-w", "detente", "pottedplant", 1.2, { x: -4.7, z: -12.1 }),
-  plant("det-plant-e", "detente", "pottedplant", 1.2, { x: 4.7, z: -12.1 }),
-  rug("det-rug", "detente", 3.0, { x: 0, z: -10.9, tint: "#6aa397" }),
+  // Salle Détente: a lounge around one table, the sofa against the south wall.
+  seat("det-sofa", "detente", "loungesofa", 1.9, { x: 9, z: 10.24, rotY: N, tint: "#4b7f74" }),
+  coffeeTable("det-table", "detente", { x: 9, z: 9.1 }),
+  seat("det-chair-w", "detente", "loungechair", 0.9, { x: 7.65, z: 9.1, rotY: E, tint: "#4b7f74" }),
+  seat("det-chair-e", "detente", "loungechair", 0.9, { x: 10.35, z: 9.1, rotY: W, tint: "#4b7f74" }),
+  shelf("det-shelf-w", "detente", "bookcaseopen", { x: 5.6, z: 8, rotY: E }),
+  shelf("det-shelf-e", "detente", "bookcaseclosed", { x: 12.39, z: 8, rotY: W }),
+  plant("det-plant-w", "detente", "pottedplant", 1.2, { x: 5.7, z: 10.3 }),
+  plant("det-plant-e", "detente", "pottedplant", 1.2, { x: 12.3, z: 10.3 }),
+  item("det-lamp", "detente", "decor", "lamproundfloor", { height: 1.45 }, { x: 12.3, z: 5.3 }),
+  rug("det-rug", "detente", 3.0, { x: 9, z: 9.1, tint: "#6aa397" }),
 
-  // Salle Recube: two desks, sofa against the south wall.
-  seat("recube-sofa", "recube", "loungesofa", 1.7, { x: 9, z: 10.28, rotY: N, tint: "#5b21b6" }),
-  coffeeTable("recube-table", "recube", { x: 9, z: 9.3 }),
-  shelf("recube-shelf", "recube", "bookcaseclosed", { x: 5.6, z: 9.1, rotY: E, tint: "#5b21b6" }),
-  plant("recube-plant-w", "recube", "plantsmall2", 0.65, { x: 5.65, z: 10.35, tint: "#7c3aed" }),
-  plant("recube-plant-e", "recube", "pottedplant", 1.05, { x: 12.3, z: 10.3, tint: "#7c3aed" }),
-  item("recube-lamp", "recube", "decor", "lamproundfloor", { height: 1.45 }, { x: 12.3, z: 5.3 }),
-  rug("recube-rug", "recube", 2.4, { x: 9, z: 9.3, tint: "#7c3aed" }),
+  // Salle Recube: two desks, a sofa on the west wall.
+  seat("recube-sofa", "recube", "loungesofa", 1.7, { x: -4.66, z: -9.2, rotY: E, tint: "#5b21b6" }),
+  coffeeTable("recube-table", "recube", { x: -3.6, z: -9.2, rotY: E }),
+  shelf("recube-shelf", "recube", "bookcaseclosed", { x: 4.77, z: -9.2, rotY: W, tint: "#5b21b6" }),
+  plant("recube-plant-w", "recube", "plantsmall2", 0.65, { x: -4.7, z: -12.1, tint: "#7c3aed" }),
+  plant("recube-plant-e", "recube", "pottedplant", 1.05, { x: 4.7, z: -12.1, tint: "#7c3aed" }),
+  item("recube-lamp", "recube", "decor", "lamproundfloor", { height: 1.45 }, { x: -4.7, z: -7.35 }),
+  rug("recube-rug", "recube", 3.6, { x: 0, z: -10.3, tint: "#7c3aed" }),
 
   // Salle de réunion: one long table, three chairs a side.
   custom("meeting-table", "meeting", "decor", "table", [3.8, 0.74, 1.3], { x: 0, z: 7.8 }),

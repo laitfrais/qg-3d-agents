@@ -25,16 +25,16 @@ const FLOORS: Array<{ id: string; x: number; z: number; w: number; d: number; st
   { id: "corridor-s", x: 0, z: 3.8, w: 25.2, d: 2.0, style: "corridor" },
   { id: "pause", x: -9.0, z: 7.8, w: 7.4, d: 5.8, style: "pause" },
   { id: "meeting", x: 0, z: 7.8, w: 10.2, d: 5.8, style: "meeting" },
-  { id: "detente", x: 0, z: -9.7, w: 10.2, d: 5.6, style: "detente" },
+  { id: "recube", x: 0, z: -9.7, w: 10.2, d: 5.6, style: "recube" },
   { id: "side-w", x: -11.8, z: -1.3, w: 1.7, d: 8.2, style: "corridor" },
   { id: "side-e", x: 11.8, z: -1.3, w: 1.7, d: 8.2, style: "corridor" },
   { id: "perso", x: -8, z: -1.3, w: 5.6, d: 8.0, style: "perso" },
-  { id: "vilaoui", x: -9.0, z: -9.7, w: 7.4, d: 5.6, style: "vilaoui" },
+  { id: "palajava", x: -9.0, z: -9.7, w: 7.4, d: 5.6, style: "palajava" },
   { id: "bedrock-pala", x: 7.1, z: -9.7, w: 3.6, d: 5.6, style: "palajava" },
   { id: "bedrock-ng", x: 10.85, z: -9.7, w: 3.7, d: 5.6, style: "bedrock-ng" },
   { id: "leo", x: 0, z: -1.3, w: 10.2, d: 8.0, style: "leo" },
-  { id: "palajava", x: 8, z: -1.3, w: 5.6, d: 8.0, style: "palajava" },
-  { id: "recube", x: 9.0, z: 7.8, w: 7.4, d: 5.8, style: "recube" },
+  { id: "vilaoui", x: 8, z: -1.3, w: 5.6, d: 8.0, style: "vilaoui" },
+  { id: "detente", x: 9.0, z: 7.8, w: 7.4, d: 5.8, style: "detente" },
 ];
 
 const FLOOR_COLOR: Record<string, string> = {
@@ -53,14 +53,14 @@ const FLOOR_COLOR: Record<string, string> = {
 const LIGHTS: Array<{ x: number; z: number; color: string }> = [
   { x: 0, z: -1.3, color: ROOM_STYLE.leo.light },
   { x: -8, z: -1.3, color: ROOM_STYLE.perso.light },
-  { x: 0, z: -9.7, color: ROOM_STYLE.detente.light },
+  { x: 0, z: -9.7, color: ROOM_STYLE.recube.light },
   { x: -9.0, z: 7.8, color: ROOM_STYLE.pause.light },
-  { x: -9.0, z: -9.7, color: ROOM_STYLE.vilaoui.light },
+  { x: -9.0, z: -9.7, color: ROOM_STYLE.palajava.light },
   { x: 7.1, z: -9.7, color: ROOM_STYLE.palajava.light },
   { x: 10.85, z: -9.7, color: "#d9d7ff" },
-  { x: 8, z: -1.3, color: ROOM_STYLE.palajava.light },
+  { x: 8, z: -1.3, color: ROOM_STYLE.vilaoui.light },
   { x: 0, z: 7.8, color: ROOM_STYLE.meeting.light },
-  { x: 9.0, z: 7.8, color: ROOM_STYLE.recube.light },
+  { x: 9.0, z: 7.8, color: ROOM_STYLE.detente.light },
   { x: 0, z: 3.8, color: ROOM_STYLE.corridor.light },
 ];
 
@@ -77,6 +77,12 @@ function wallStyle(id: string): string {
   if (id.startsWith("meeting")) return ROOM_STYLE.meeting.wall;
   return "#cdc5b6";
 }
+
+/** Walls shared by two rooms of different colours: [west face, east face]. */
+const TWO_TONE: Record<string, [string, string]> = {
+  "java-e": [ROOM_STYLE.palajava.wall, ROOM_STYLE.recube.wall],
+  "bedrock-w": [ROOM_STYLE.recube.wall, ROOM_STYLE.bedrock.wall],
+};
 
 /** True when a wall end butts against another wall, so it can be closed flush. */
 function joins(segment: WallSeg, x: number, z: number): boolean {
@@ -114,9 +120,9 @@ export function Building() {
   const aerial = useAerial();
   const heightOf = useWallHeights();
   const solid = SPANS.filter((span) => !isGlassWall(span.segment.id));
-  const walls: BoxInstance[] = solid.map((span) => {
+  const walls: BoxInstance[] = solid.flatMap((span) => {
     const height = heightOf(span.segment) + span.lift;
-    return {
+    const box = {
       x: span.x,
       y: height / 2,
       z: span.z,
@@ -126,6 +132,11 @@ export function Building() {
       rotY: span.rotY,
       color: wallStyle(span.segment.id),
     };
+    const faces = TWO_TONE[span.segment.id];
+    if (!faces) return [box];
+    // Two half-thickness slabs side by side (both walls run north to south).
+    const half = span.segment.thickness / 2;
+    return faces.map((color, i) => ({ ...box, x: span.x + (i - 0.5) * half, sx: half, color }));
   });
   const caps: BoxInstance[] = solid.map((span) => ({
     x: span.x,
@@ -174,8 +185,8 @@ export function Building() {
       {aerial ? <InstancedBoxes items={caps} color="#b9ad99" receiveShadow /> : null}
       <GlassPartitions />
       <Doorways />
-      <CorridorSign x={-11.75} text="Vilaoui · Détente · Bedrock  →" />
-      <CorridorSign x={11.75} text="←  Vilaoui · Détente · Bedrock" />
+      <CorridorSign x={-11.75} text="PalaJava · Recube · Bedrock  →" />
+      <CorridorSign x={11.75} text="←  PalaJava · Recube · Bedrock" />
       <Furniture />
       <LeoDesk />
       <LifeRoom />
@@ -185,9 +196,9 @@ export function Building() {
       <LeoAvatar />
       <GrokTerminal />
 
-      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Salle Vilaoui" position={[-12.55, 1.7, -11.6]} rotationY={Math.PI / 2} color="#c7d2fe" />
-      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Vilaoui" position={[-9.0, 1.75, -12.35]} width={1.15} color="#c7d2fe" />
-      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Vilaoui" position={[-6.65, 1.55, -6.95]} rotationY={Math.PI} width={0.62} color="#c7d2fe" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Salle PalaJava" position={[-12.55, 1.7, -11.3]} rotationY={Math.PI / 2} color="#ffd7bf" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[-9.0, 1.75, -12.35]} width={1.15} color="#ffd7bf" />
+      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[-6.65, 1.55, -6.95]} rotationY={Math.PI} width={0.62} color="#ffd7bf" />
 
       <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium Bedrock" position={[7.1, 1.75, -12.35]} width={1.05} color="#ffd7bf" />
       <BrandMark url="/brand/nationsglory/logo-icon.png" label="NationsGlory Bedrock" position={[10.85, 1.75, -12.35]} width={1.05} color="#d9d7ff" />
@@ -200,14 +211,14 @@ export function Building() {
         <meshStandardMaterial color="#f8fafc" />
       </mesh>
 
-      <BrandMark url="/brand/paladium/logo-icon.png" label="Salle PalaJava" position={[8, 1.75, -5.22]} width={1.15} color="#ffd7bf" />
-      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[10.56, 1.7, -1.3]} rotationY={-Math.PI / 2} color="#ffd7bf" />
-      <BrandMark url="/brand/paladium/logo-icon.png" label="Paladium" position={[6.2, 1.55, 2.62]} rotationY={Math.PI} width={0.62} color="#ffd7bf" />
+      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Salle Vilaoui" position={[8, 1.75, -5.22]} width={1.15} color="#c7d2fe" />
+      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Vilaoui" position={[10.56, 1.7, -0.4]} rotationY={-Math.PI / 2} color="#c7d2fe" />
+      <BrandMark url="/brand/vilaoui/logo-icon.png" label="Vilaoui" position={[6.2, 1.55, 2.62]} rotationY={Math.PI} width={0.62} color="#c7d2fe" />
 
-      <BrandMark url="/brand/recube/logo-horizontal.png" label="Salle Recube" position={[5.45, 1.7, 7.8]} rotationY={Math.PI / 2} width={2.1} height={0.52} />
-      <BrandMark url="/brand/recube/logo-icon.png" label="Salle Recube" position={[12.55, 1.7, 7.8]} rotationY={-Math.PI / 2} width={1.2} color="#ddd6fe" />
-      <BrandMark url="/brand/recube/logo-horizontal.png" label="Recube" position={[6.55, 1.7, 10.55]} rotationY={Math.PI} width={1.9} height={0.47} />
-      <BrandMark url="/brand/recube/logo-icon.png" label="Recube" position={[11.0, 1.55, 5.02]} width={0.75} color="#ddd6fe" />
+      <BrandMark url="/brand/recube/logo-horizontal.png" label="Salle Recube" position={[-5.05, 1.7, -11.1]} rotationY={Math.PI / 2} width={2.1} height={0.52} />
+      <BrandMark url="/brand/recube/logo-icon.png" label="Salle Recube" position={[5.05, 1.7, -11.0]} rotationY={-Math.PI / 2} width={1.2} color="#ddd6fe" />
+      <BrandMark url="/brand/recube/logo-horizontal.png" label="Recube" position={[-3.0, 1.7, -12.35]} width={1.9} height={0.47} />
+      <BrandMark url="/brand/recube/logo-icon.png" label="Recube" position={[2.4, 1.55, -6.95]} rotationY={Math.PI} width={0.75} color="#ddd6fe" />
 
       {LIGHTS.map((light) => (
         <pointLight key={`${light.x}-${light.z}`} position={[light.x, 2.35, light.z]} intensity={light.x !== 0 ? 10 : light.z === -1.3 ? 7.5 : light.z === 3.8 ? 5 : 10} distance={14} color={light.color} />
@@ -304,14 +315,14 @@ function GlassPartitions() {
 type DoorSign = { label: string; color: string };
 
 const DOOR_SIGNS: Record<string, DoorSign> = {
-  vilaoui: { label: "Salle Vilaoui", color: "#a5b4fc" },
-  detente: { label: "Salle Détente", color: "#a7d8c8" },
+  palajava: { label: "Salle PalaJava", color: "#ff8a4c" },
+  recube: { label: "Salle Recube", color: "#c4b5fd" },
   bedrock: { label: "Salle Bedrock", color: "#ff8a4c" },
   meeting: { label: "Salle de réunion", color: "#cbd5e1" },
   leo: { label: "Bureau de Léo", color: "#f8e7b0" },
-  palajava: { label: "Salle PalaJava", color: "#ff8a4c" },
+  vilaoui: { label: "Salle Vilaoui", color: "#a5b4fc" },
   pause: { label: "Cafétéria", color: "#ffd9a8" },
-  recube: { label: "Salle Recube", color: "#c4b5fd" },
+  detente: { label: "Salle Détente", color: "#a7d8c8" },
   perso: { label: "Vie de Léo", color: "#ffd9a8" },
 };
 
@@ -424,10 +435,11 @@ function StickyNotes() {
     [5.05, 1.95, -0.9, "#fde68a"],
     [-5.05, 1.65, -1.4, "#93c5fd"],
     [-5.05, 1.9, -0.6, "#86efac"],
-    [-12.55, 1.55, -8.4, "#c7d2fe"],
+    [-12.55, 1.55, -8.4, "#fdba74"],
     [12.55, 1.55, -8.4, "#fdba74"],
-    [12.55, 1.55, 9.6, "#ddd6fe"],
-    [12.55, 1.85, 9.1, "#c4b5fd"],
+    [10.56, 1.55, 1.1, "#c7d2fe"],
+    [5.05, 1.55, -8.5, "#ddd6fe"],
+    [5.05, 1.85, -9.0, "#c4b5fd"],
   ];
   return (
     <group>

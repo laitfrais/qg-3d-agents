@@ -8,7 +8,7 @@ import { WALLS, type WallSeg } from "@/lib/building-plan";
 export type Sight = "clear" | "glass" | "wall";
 
 export function isGlassWall(id: string): boolean {
-  return id.startsWith("leo-s") || id.startsWith("leo-e") || id.startsWith("perso-e") || id.startsWith("java-s");
+  return id.startsWith("leo-s") || id.startsWith("leo-e") || id.startsWith("perso-e") || id.startsWith("vilaoui-s");
 }
 
 /** Where the segment from (ax, az) to (bx, bz) crosses the wall, seen from above. */

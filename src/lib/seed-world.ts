@@ -238,9 +238,9 @@ const messages: ChatMessage[] = [
 const screens: ScreenRecord[] = [
   { id: "scr-kpi", title: "KPI direction", kind: "kpi", zoneId: "leo", liveKey: "kpi:direction", x: 2.6, y: 1.85, z: -5.22, rotY: 0, width: 1.8, height: 1.0 },
   { id: "scr-agenda", title: "Agenda", kind: "agenda", zoneId: "direction", liveKey: "agenda:main", x: -5.02, y: 1.8, z: 7.8, rotY: Math.PI / 2, width: 2.0, height: 1.1 },
-  { id: "scr-board", title: "Suivi Vilaoui", kind: "table", zoneId: "vilaoui", liveKey: "table:vilaoui", x: -12.55, y: 1.8, z: -9.7, rotY: Math.PI / 2, width: 2.0, height: 1.2 },
+  { id: "scr-board", title: "Suivi Vilaoui", kind: "table", zoneId: "vilaoui", liveKey: "table:vilaoui", x: 10.55, y: 1.8, z: -2.6, rotY: -Math.PI / 2, width: 2.0, height: 1.2 },
   { id: "scr-bedrock", title: "Projets Bedrock", kind: "table", zoneId: "bedrock", liveKey: "table:direction", x: 12.55, y: 1.8, z: -9.7, rotY: -Math.PI / 2, width: 2.0, height: 1.2 },
-  { id: "scr-recube", title: "KPI Recube", kind: "kpi", zoneId: "recube", liveKey: "kpi:recube", x: 9, y: 1.8, z: 10.55, rotY: Math.PI, width: 2.4, height: 1.25 },
+  { id: "scr-recube", title: "KPI Recube", kind: "kpi", zoneId: "recube", liveKey: "kpi:recube", x: 0, y: 1.8, z: -12.35, rotY: 0, width: 2.4, height: 1.25 },
 ];
 
 function history(base: number, drift: number): { t: string; value: number }[] {
