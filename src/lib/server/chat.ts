@@ -2,6 +2,7 @@ import { requireIdentity } from "../../../cursor/identity";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CHAT_BUCKET, type ThreadAttachment, type ThreadMessage } from "@/lib/chat";
 import { GROK_BOT_ID } from "@/lib/ids";
+import { IMPORT_DUPLICATE_WINDOW_MS, normalizeImportBody } from "@/lib/ingest-validate";
 import { getServiceClient, resolveWorldId, supabaseConfigured } from "./supabase";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -27,6 +28,30 @@ export async function agentInWorld({ supabase, worldId }: ChatContext, agentId: 
 }
 
 type Row = Record<string, unknown>;
+
+type Entry = ThreadMessage & { key: string; imported: boolean };
+
+/**
+ * L'import écarte les messages déjà passés par le QG ; ceci couvre l'ordre inverse
+ * (import d'abord, chat_reply ensuite). Rien n'est supprimé en base.
+ */
+function withoutImportedTwins(entries: Entry[]): Entry[] {
+  const natives = entries.filter((entry) => !entry.imported);
+  return entries.filter((entry) => {
+    if (!entry.imported) return true;
+    const time = Date.parse(entry.createdAt);
+    const twin = natives.findIndex(
+      (native) =>
+        native.from === entry.from &&
+        Math.abs(Date.parse(native.createdAt) - time) <= IMPORT_DUPLICATE_WINDOW_MS &&
+        (entry.attachments.length === 0 || native.attachments.length > 0) &&
+        normalizeImportBody(native.body) === normalizeImportBody(entry.body),
+    );
+    if (twin < 0) return true;
+    natives.splice(twin, 1);
+    return false;
+  });
+}
 
 const LIMIT = 200;
 
@@ -87,7 +112,7 @@ export async function loadThread({ supabase, worldId }: ChatContext, agentId: st
   const leoById = new Map(leoRows.map((row) => [String(row.id), row]));
   const mirrored = new Set(agentRows.map((row) => String(row.leo_message_id ?? "")).filter(Boolean));
 
-  const entries: Array<ThreadMessage & { key: string }> = [];
+  const entries: Entry[] = [];
   for (const row of agentRows) {
     // Signaux internes de la scène : jamais affichés dans le fil.
     if (String(row.content ?? "").startsWith("qg_signal:")) continue;
@@ -101,6 +126,7 @@ export async function loadThread({ supabase, worldId }: ChatContext, agentId: st
       createdAt: String(row.created_at),
       deliveredAt: leo?.delivered_at ? String(leo.delivered_at) : null,
       attachments: legacyAttachments(row.attachments),
+      imported: row.imported === true,
     });
   }
   for (const row of leoRows) {
@@ -115,6 +141,7 @@ export async function loadThread({ supabase, worldId }: ChatContext, agentId: st
       createdAt: String(row.created_at),
       deliveredAt: !reply && row.delivered_at ? String(row.delivered_at) : null,
       attachments: [],
+      imported: row.imported === true,
     });
   }
 
@@ -137,8 +164,7 @@ export async function loadThread({ supabase, worldId }: ChatContext, agentId: st
     for (const entry of entries) entry.attachments = [...entry.attachments, ...(byMessage.get(entry.key) ?? [])];
   }
 
-  return entries
-    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+  return withoutImportedTwins(entries.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)))
     .slice(-LIMIT)
     .map((entry) => ({
       id: entry.id,

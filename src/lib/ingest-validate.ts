@@ -443,3 +443,200 @@ export function validateChatAttachmentsGetPayload(body: unknown): Checked<{ mess
 export function canReadChatAttachments(agentKey: string): boolean {
   return CHAT_READERS.has(agentKey);
 }
+
+/* --- Import de conversations (chat_import) --- */
+
+const IMPORT_KEYS = new Set(["type", "agent_id", "messages"]);
+const IMPORT_MESSAGE_KEYS = new Set(["external_key", "side", "body", "created_at", "attachments"]);
+const IMPORT_EXTERNAL_KEY = /^[A-Za-z0-9:_.\-]{1,200}$/;
+export const IMPORT_MAX_MESSAGES = 50;
+export const IMPORT_DUPLICATE_WINDOW_MS = 15 * 60_000;
+export const IMPORT_MASK = "[masqué]";
+export const IMPORT_GRADES_MASK = "[message masqué : notes d'étudiants]";
+
+/** Jetons reconnaissables à leur forme. */
+const SECRET_SHAPES = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
+  /\bsb_secret_[A-Za-z0-9_-]{4,}/g,
+  /\b(?:sk|rk)[-_][A-Za-z0-9_-]{16,}/g,
+  /\bxox[a-z]-[A-Za-z0-9-]{8,}/g,
+  /\bxapp-[A-Za-z0-9-]{8,}/g,
+  /\bgh[pousr]_[A-Za-z0-9]{16,}/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
+  /\bAIza[0-9A-Za-z_-]{30,}/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bqg_[A-Za-z0-9_-]{32,}/g,
+  /\beyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]+){0,2}/g,
+  /\b[MNO][A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/g,
+  /https:\/\/(?:hooks\.slack\.com\/services|(?:\w+\.)?discord(?:app)?\.com\/api\/webhooks)\/[^\s)>\]]+/g,
+];
+
+const PASSWORD_WORD = "(?:mots?\\s+de\\s+passe|passwords?|passwd|mdp)";
+// « mot de passe [du wifi] : valeur » ou « ... est valeur ».
+const PASSWORD_ASSIGNED = new RegExp(
+  `(${PASSWORD_WORD}(?:[ \\t]+[^\\s:=]+){0,4}?[*_\`"']*[ \\t]*(?:[:=]|\\best\\b|\\bis\\b)[ \\t\\r\\n*_\`"'«]*)([^\\s\`"'»]+)`,
+  "gi",
+);
+// « mdp Soleil42! » : sans séparateur, seulement si la suite ressemble à un secret.
+const PASSWORD_BARE = new RegExp(
+  `(${PASSWORD_WORD}[ \\t*_\`"'«]+)((?=[^\\s\`"'»]*[0-9!@#$%^&*+=])[^\\s\`"'»]{4,})`,
+  "gi",
+);
+const HARMLESS_VALUES =
+  /^(?:à|a|le|la|les|l|un|une|de|du|des|pas|plus|bien|très|trop|bon|correct|incorrect|faux|valide|invalide|expiré|expire|changé|modifié|réinitialisé|oublié|perdu|requis|obligatoire|demandé|refusé|accepté|enregistré|toujours|encore|maintenant|celui|dans|sur|envoyé|the|not|now|expired|required|wrong|\[masqué\])[.,;:!?)]*$/i;
+
+const API_KEY_ASSIGNED =
+  /((?:api[ _-]?key|cl[ée]s?[ _-]api|client[_ -]?secret|access[_ -]?token|refresh[_ -]?token|secret|token|jeton)[*_`"']*[ \t]*(?:[:=]|\best\b)[ \t*_`"'«]*)((?=[A-Za-z0-9._~+\/=-]*\d)[A-Za-z0-9._~+\/=-]{8,}|[A-Za-z0-9._~+\/=-]{20,})/gi;
+const ENV_ASSIGNED = /\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD)[A-Z0-9_]*[ \t]*=[ \t]*["']?)([^\s"'`]{4,})/g;
+const BEARER = /\b(Bearer[ \t]+)((?=[A-Za-z0-9._~+\/=-]*[0-9._~+\/=])[A-Za-z0-9._~+\/=-]{8,}|[A-Za-z0-9._~+\/=-]{16,})/gi;
+const URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s\/:@]+:)([^\s\/@]+)(?=@)/gi;
+
+const IBAN = /\b[A-Z]{2}\d{2}(?:[ \u00a0]?[A-Z0-9]{4}){2,7}(?:[ \u00a0]?[A-Z0-9]{1,3})?\b/g;
+const IBAN_COUNTRIES = /^(?:FR|BE|CH|DE|ES|IT|LU|NL|PT|GB|IE|AT|MC)/;
+const CARD = /(?<![\/\d])\d(?:[ -]?\d){12,18}(?!\d)/g;
+
+function validIban(value: string): boolean {
+  const compact = value.replace(/\s/g, "");
+  if (compact.length < 15 || compact.length > 34) return false;
+  if (IBAN_COUNTRIES.test(compact)) return true;
+  let rest = 0;
+  for (const char of compact.slice(4) + compact.slice(0, 4)) {
+    for (const digit of String(parseInt(char, 36))) rest = (rest * 10 + Number(digit)) % 97;
+  }
+  return rest === 1;
+}
+
+function luhn(value: string): boolean {
+  const digits = value.replace(/\D/g, "");
+  if (digits.length < 13 || digits.length > 19 || /^0+$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    let digit = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) digit = digit * 2 > 9 ? digit * 2 - 9 : digit * 2;
+    sum += digit;
+  }
+  return sum % 10 === 0;
+}
+
+const GRADE = "(?:\\b\\d{1,2}(?:[.,]\\d+)?[ \\t]*(?:\\/[ \\t]*20\\b|sur[ \\t]+20\\b)|\\b[Nn]ote[ \\t]*(?:de|:|=)?[ \\t]*\\d{1,2}\\b)";
+const NOT_A_NAME =
+  "(?!(?:Note|Notes|Moyenne|Médiane|Total|Score|Barème|Classe|Groupe|Exercice|Question|Partie|Sujet|Devoir|Contrôle|Examen|Résultat|Résultats|Maximum|Minimum|Max|Min|Oui|Non|Le|La|Les|Un|Une|Des|Du|De|Ce|Cette|Ces|Il|Elle|On|Ça|Tu|Je|Nous|Vous|Voici|Voilà|Bonjour|Salut|Merci|Pour|Avec|Sur|Et|Ou|Mais|Donc|Si|En|Au|Aux|Ton|Ta|Tes|Mon|Ma|Mes|Son|Sa|Ses|Grok|Bot|QG)(?![\\p{L}]))";
+const NAME = `(?<![\\p{L}])${NOT_A_NAME}(?:\\p{Lu}[\\p{Ll}]+(?:-\\p{Lu}[\\p{Ll}]+)?|\\p{Lu}{2,}(?:-\\p{Lu}{2,})?)(?![\\p{L}])`;
+const HAS_GRADE = new RegExp(GRADE, "u");
+const NAMED_GRADE = [
+  // « Dupont : 14/20 », « Léa (12/20) », « Karim a eu 8 sur 20 »
+  new RegExp(
+    `${NAME}[ \\t*_]*(?:[:=(|;,>–-]|a eu|a obtenu|a|obtient|mérite|avec|est à)?[ \\t*_]*(?:une? )?(?:note )?(?:de )?${GRADE}`,
+    "u",
+  ),
+  // « 14/20 pour Léa », « 9/20 à Karim »
+  new RegExp(`${GRADE}[ \\t*_]*(?:pour|à|de|:|\\(|–|-)[ \\t*_]*${NAME}`, "u"),
+  // « Marie Curie ... 12/20 » sur la même ligne.
+  new RegExp(`${NAME}[ \\t]+${NAME}.*${GRADE}`, "u"),
+  new RegExp(`(?:[ÉEée]l[èe]ve|[ÉEée]tudiante?|copie (?:de|d'))[ \\t]+${NAME}.*${GRADE}`, "u"),
+  // « celui de Brahim, pour lequel je propose 4/20 »
+  new RegExp(`${NAME}[^\\n]{0,60}?${GRADE}`, "u"),
+];
+
+/** Des notes attribuées à des personnes nommées (les moyennes de classe passent). */
+export function hasStudentGrades(text: string): boolean {
+  const lines = text.split("\n");
+  if (lines.some((line) => HAS_GRADE.test(line) && NAMED_GRADE.some((pattern) => pattern.test(line)))) return true;
+  // Tableau : en-tête « Note » puis lignes « | Nom | 14 | ».
+  const header = lines.some((line) => /\|.*\b(?:notes?|moyennes?)\b.*\||\|.*\/[ \t]*20.*\|/i.test(line));
+  const row = new RegExp(`\\|[ \\t*_]*${NAME}[^|]*\\|(?:[^|]*\\|)*?[ \\t*_]*\\d{1,2}(?:[.,]\\d+)?[ \\t*_]*(?:\\/[ \\t]*20)?[ \\t*_]*\\|`, "u");
+  return header && lines.some((line) => row.test(line));
+}
+
+/** Texte importé : secrets et coordonnées bancaires remplacés, notes nominatives retirées. */
+export function maskImportedText(text: string): string {
+  if (hasStudentGrades(text)) return IMPORT_GRADES_MASK;
+  let out = text;
+  for (const pattern of SECRET_SHAPES) out = out.replace(pattern, IMPORT_MASK);
+  out = out.replace(URL_CREDENTIALS, `$1${IMPORT_MASK}`);
+  out = out.replace(BEARER, `$1${IMPORT_MASK}`);
+  out = out.replace(ENV_ASSIGNED, `$1${IMPORT_MASK}`);
+  out = out.replace(API_KEY_ASSIGNED, `$1${IMPORT_MASK}`);
+  for (const pattern of [PASSWORD_ASSIGNED, PASSWORD_BARE]) {
+    out = out.replace(pattern, (match, lead: string, value: string) =>
+      HARMLESS_VALUES.test(value) || value.startsWith("[masqué") ? match : `${lead}${IMPORT_MASK}`,
+    );
+  }
+  out = out.replace(IBAN, (match) => (validIban(match) ? IMPORT_MASK : match));
+  return out.replace(CARD, (match) => (luhn(match) ? IMPORT_MASK : match));
+}
+
+/** Forme comparée pour reconnaître un message déjà passé par le QG. */
+export function normalizeImportBody(text: string): string {
+  return maskImportedText(text).replace(/\s+/g, " ").trim();
+}
+
+export type ImportMessage = {
+  externalKey: string;
+  side: "leo" | "agent";
+  body: string;
+  createdAt: string;
+  files: ChatInlineFile[];
+};
+
+export type ChatImport = { agentId: string; messages: ImportMessage[] };
+
+export function validateChatImportPayload(body: unknown): Checked<ChatImport> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, error: "payload_invalide" };
+  const record = body as Record<string, unknown>;
+  if (!Object.keys(record).every((key) => IMPORT_KEYS.has(key))) return { ok: false, error: "champ_interdit" };
+  if (record.type !== "chat_import") return { ok: false, error: "type_invalide" };
+  const agentId = typeof record.agent_id === "string" ? record.agent_id : "";
+  if (!UUID.test(agentId)) return { ok: false, error: "agent_invalide" };
+  const raw = record.messages;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > IMPORT_MAX_MESSAGES) {
+    return { ok: false, error: "liste_invalide" };
+  }
+  const messages: ImportMessage[] = [];
+  const keys = new Set<string>();
+  let inlineBytes = 0;
+  for (const value of raw) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "element_invalide" };
+    const item = value as Record<string, unknown>;
+    if (!Object.keys(item).every((key) => IMPORT_MESSAGE_KEYS.has(key))) return { ok: false, error: "champ_interdit" };
+    const externalKey = typeof item.external_key === "string" ? item.external_key : "";
+    if (!IMPORT_EXTERNAL_KEY.test(externalKey)) return { ok: false, error: "cle_invalide" };
+    if (keys.has(externalKey)) return { ok: false, error: "cle_dupliquee" };
+    keys.add(externalKey);
+    const side = item.side;
+    if (side !== "leo" && side !== "agent") return { ok: false, error: "cote_invalide" };
+    const text = typeof item.body === "string" ? item.body.trim() : "";
+    if (!text || text.length > CHAT_MAX_BODY) return { ok: false, error: "corps_invalide" };
+    const created = typeof item.created_at === "string" ? item.created_at : "";
+    const time = Date.parse(created);
+    if (!ISO_DATE.test(created) || !Number.isFinite(time)) return { ok: false, error: "date_invalide" };
+    const rawFiles = item.attachments ?? [];
+    if (!Array.isArray(rawFiles) || rawFiles.length > CHAT_MAX_ATTACHMENTS) return { ok: false, error: "liste_invalide" };
+    const files: ChatInlineFile[] = [];
+    for (const entry of rawFiles) {
+      const parsed = parseInlineFile(entry);
+      if (!parsed.ok) return parsed;
+      files.push(parsed.report);
+      inlineBytes += parsed.report.size;
+    }
+    if (inlineBytes > CHAT_MAX_INLINE_BYTES) return { ok: false, error: "fichier_trop_gros" };
+    // « qg_signal: » en tête piloterait la scène : un texte importé n'est jamais un signal.
+    const masked = maskImportedText(text).replace(/^qg_signal:/i, "qg signal:").slice(0, CHAT_MAX_BODY);
+    messages.push({
+      externalKey,
+      side,
+      body: masked,
+      createdAt: new Date(time).toISOString(),
+      // Un message retiré pour ses notes n'emporte pas ses fichiers.
+      files: masked === IMPORT_GRADES_MASK ? [] : files,
+    });
+  }
+  return { ok: true, report: { agentId, messages } };
+}
+
+/** Seul le token de Grok Bot importe des conversations. */
+export function canImportChat(agentKey: string): boolean {
+  return agentKey === "70db99e2-8381-45a5-8a2c-166aba0f54ec";
+}
+
+/* --- Fin import --- */

@@ -153,6 +153,8 @@ export type LeoMessage = {
   targetAgentId: string | null;
   target: string | null;
   kind: "answer" | "validation_decision" | "instruction" | "chat" | "grok_reply";
+  /** Repris de l'application Grok Bot : jamais lu à voix haute. */
+  imported?: boolean;
   relatedId: string | null;
   body: string;
   createdAt: string;

@@ -220,8 +220,18 @@ export function ChatPanel({ agentId }: { agentId: string }) {
     if (atBottom.current) scrollToBottom();
   }, [scrollToBottom]);
 
-  const lastId = messages[messages.length - 1]?.id;
-  useLayoutEffect(stick, [lastId, stick, files.length]);
+  const last = messages[messages.length - 1];
+  const lastId = last?.id;
+  // Question de l'agent encore sans réponse et absente du bas du fil.
+  const question = !grok && !loading && live?.question?.trim();
+  const pendingQuestion =
+    question &&
+    !last?.body.includes(question) &&
+    !(last?.from === "leo" && Date.parse(last.createdAt) > Date.parse(live?.observedAt ?? "")) &&
+    outbox.length === 0
+      ? question
+      : null;
+  useLayoutEffect(stick, [lastId, pendingQuestion, stick, files.length]);
   useEffect(() => {
     if (lastId) markRead(agentId);
   }, [agentId, lastId, markRead]);
@@ -423,7 +433,7 @@ export function ChatPanel({ agentId }: { agentId: string }) {
             className="h-full space-y-2 overflow-y-auto px-3 py-3"
           >
             {failed ? <p className="text-center text-xs text-[#b91c1c]">Conversation indisponible pour le moment, nouvel essai…</p> : null}
-            {messages.length === 0 && outbox.length === 0 ? (
+            {messages.length === 0 && outbox.length === 0 && !pendingQuestion ? (
               <p className="text-center text-sm text-[#7a6651]">{loading ? "Chargement…" : "Aucun message pour le moment."}</p>
             ) : null}
             {messages.map((message, index) => {
@@ -479,6 +489,12 @@ export function ChatPanel({ agentId }: { agentId: string }) {
                 }
               />
             ))}
+            {pendingQuestion ? (
+              <div data-chat-question className="mr-10 w-fit max-w-full rounded-2xl rounded-bl-md border border-dashed border-[#b45309] bg-[#fff4d6] px-3 py-2 text-[13.5px] leading-5">
+                <p className="text-[10.5px] font-semibold text-[#b45309]">Question en attente</p>
+                <Body text={pendingQuestion} />
+              </div>
+            ) : null}
           </div>
           {away ? (
             <button

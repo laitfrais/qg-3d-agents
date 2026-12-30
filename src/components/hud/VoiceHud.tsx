@@ -134,7 +134,7 @@ export function VoiceReplies() {
       const spoken = (state.question || state.summary || "").trim();
       if (spoken) speakFrench(spoken, state.agentId);
     }
-    const replies = leoMessages.filter((message) => message.kind === "grok_reply");
+    const replies = leoMessages.filter((message) => message.kind === "grok_reply" && !message.imported);
     const latest = replies[replies.length - 1];
     if (latest && spokenKeys[`grok:${latest.id}`] !== latest.body) {
       markVoiceSpoken(`grok:${latest.id}`, latest.body);

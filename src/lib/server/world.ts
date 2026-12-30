@@ -69,6 +69,7 @@ function mapLeoMessage(row: Record<string, unknown>): LeoMessage {
     body: String(row.body ?? ""),
     createdAt: String(row.created_at ?? row.createdAt ?? ""),
     deliveredAt: row.delivered_at ? String(row.delivered_at) : row.deliveredAt ? String(row.deliveredAt) : null,
+    imported: row.imported === true,
   };
 }
 
