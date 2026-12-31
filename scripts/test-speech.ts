@@ -1,8 +1,7 @@
 import { arrivalAnnouncement, planArrivals, shortSubject } from "../src/lib/announce";
 import { isAwaitingLeo } from "../src/lib/awaiting";
 import { SEED_WORLD } from "../src/lib/seed-world";
-import { announce, speakFrench, stopSpeech } from "../src/lib/speech";
-import { isArrivalAnnouncement } from "../src/lib/tts-arrival";
+import { announce, pickBrowserVoice, speakFrench, stopSpeech } from "../src/lib/speech";
 import { useQgStore } from "../src/lib/store";
 import type { AgentStateRecord, ValidationItem } from "../src/lib/types";
 
@@ -22,12 +21,19 @@ let server: "off" | "ok" | "error" | "blocked" | "cut" = "off";
 
 class Utterance {
   onend: (() => void) | null = null;
+  rate = 1;
+  pitch = 1;
+  volume = 1;
+  voice: { name: string } | null = null;
   constructor(public text: string) {}
 }
+const spokenSettings: Array<{ rate: number; pitch: number; volume: number; voice: string }> = [];
 class FakeAudio {
   onended: (() => void) | null = null;
   onerror: (() => void) | null = null;
   currentTime = 0;
+  volume = 1;
+  playbackRate = 1;
   pause() {}
   play() {
     if (server === "blocked") return Promise.reject(new Error("autoplay"));
@@ -49,6 +55,7 @@ Object.assign(globalThis, {
       cancel: () => undefined,
       speak: (utter: Utterance) => {
         uttered.push(utter.text);
+        spokenSettings.push({ rate: utter.rate, pitch: utter.pitch, volume: utter.volume, voice: utter.voice?.name ?? "" });
         setTimeout(() => utter.onend?.(), 0);
       },
     },
@@ -91,40 +98,29 @@ async function main() {
   const caroline = SEED_WORLD.agents.find((agent) => agent.name === "Caroline")!;
 
   server = "ok";
+  spokenSettings.length = 0;
   await say("Olivia a une question sur le questionnaire.", olivia.id);
-  equal("lecture manuelle : pas d'appel ElevenLabs", requested, []);
+  equal("lecture manuelle : aucun appel réseau", requested, []);
   equal("lecture manuelle : voix du navigateur", [played, uttered], [0, ["Olivia a une question sur le questionnaire."]]);
+  equal("lecture calme", spokenSettings[0], { rate: 0.95, pitch: 1, volume: 0.8, voice: "Test" });
 
-  const hearArrival = async (mode: typeof server) => {
-    server = mode;
-    uttered.length = 0;
-    requested.length = 0;
-    played = 0;
-    stopSpeech();
-    announce("Olivia a une question sur le questionnaire.", olivia.id, [`tts-${mode}-${checks}`]);
-    await new Promise((resolve) => setTimeout(resolve, 40));
-  };
+  requested.length = 0;
+  uttered.length = 0;
+  played = 0;
+  stopSpeech();
+  announce("Olivia a une question sur le questionnaire.", olivia.id, ["piper-fallback"]);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  equal("arrivée : pas d'appel ElevenLabs", requested, []);
+  equal("arrivée sans Piper : repli navigateur", [played, uttered], [0, ["Olivia a une question sur le questionnaire."]]);
 
-  await hearArrival("error");
-  equal("arrivée, erreur serveur : texte d'arrivée seulement", requested, ["arrival:Olivia a une question sur le questionnaire."]);
-  equal("arrivée, erreur serveur : repli navigateur", [played, uttered], [0, ["Olivia a une question sur le questionnaire."]]);
-
-  await hearArrival("blocked");
-  equal("arrivée, lecture refusée : repli navigateur", [played, uttered], [0, ["Olivia a une question sur le questionnaire."]]);
-
-  await hearArrival("ok");
-  equal("arrivée : voix serveur", requested, ["arrival:Olivia a une question sur le questionnaire."]);
-  equal("arrivée : pas de seconde lecture", [played, uttered], [1, []]);
-
-  await hearArrival("cut");
-  equal("arrivée coupée en cours : pas de répétition", [played, uttered], [1, []]);
-
-  await hearArrival("off");
-  equal("arrivée sans clé : repli navigateur", [requested, uttered], [["arrival:Olivia a une question sur le questionnaire."], ["Olivia a une question sur le questionnaire."]]);
-
-  equal("phrase d'arrivée acceptée", isArrivalAnnouncement("Caroline a besoin de ta validation pour le loyer."), true);
-  equal("phrase de question acceptée", isArrivalAnnouncement("Olivia a une question sur le questionnaire."), true);
-  equal("réponse libre refusée", isArrivalAnnouncement("Vérifie le dossier Zorglub."), false);
+  const voice = (name: string, lang = "fr-FR") => ({ name, lang }) as SpeechSynthesisVoice;
+  equal(
+    "repli : voix naturelle d'abord",
+    pickBrowserVoice([voice("Google français"), voice("Microsoft Denise Online (Natural)"), voice("Thomas")])?.name,
+    "Microsoft Denise Online (Natural)",
+  );
+  equal("repli : Google français ensuite", pickBrowserVoice([voice("Thomas"), voice("Google français")])?.name, "Google français");
+  equal("repli : n'importe quelle voix fr-FR", pickBrowserVoice([voice("English", "en-US"), voice("Thomas")])?.name, "Thomas");
 
   equal("sujet court", shortSubject("Brouillon du questionnaire des bénévoles prêt à relire."), "le questionnaire des bénévoles");
   equal(

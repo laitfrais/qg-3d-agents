@@ -12,6 +12,13 @@ const nextConfig: NextConfig = {
     QG_BUILD_ID: buildId,
   },
   transpilePackages: ["three"],
+  // piper-wasm still contains a Node-only fs/path branch that the browser never runs.
+  turbopack: {
+    resolveAlias: {
+      fs: { browser: "./src/lib/empty-node.ts" },
+      path: { browser: "./src/lib/empty-node.ts" },
+    },
+  },
 };
 
 export default nextConfig;

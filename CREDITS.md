@@ -33,6 +33,12 @@ Usage interne privé du QG de Léo. Les logos identifient les pôles ; ils ne pr
 - **NationsGlory** — logo PNG officiel servi par Recube (`https://files.recube.gg/nationsglory/_assets/branding/logo-YVY2F8AG.png`) et icône `https://nationsglory.fr/favicon.svg`. Couleur `#6864ff`. Fichiers dans `public/brand/nationsglory/`.
 - **Vilaoui** — le fichier joint par Léo (`logo-vilaoui.png`, V dégradé sur fond bleu nuit) n'était plus sur le disque au moment de l'intégration, et aucun logo public n'a été trouvé. La salle utilise un panneau au monogramme V, aux couleurs demandées (`#1e1b4b`, `#818cf8`), dans `public/brand/vilaoui/`. Ce n'est pas le fichier original.
 
+## Voix
+
+- **Piper** et **@diffusionstudio/vits-web** — synthèse dans le navigateur, licence MIT. https://github.com/diffusionstudio/vits-web
+- **fr_FR-siwis-medium** — voix Piper entraînée par Rhasspy sur SIWIS (Université d'Édimbourg), CC BY 4.0. https://huggingface.co/rhasspy/piper-voices/tree/main/fr/fr_FR/siwis/medium
+  Le modèle est téléchargé par le navigateur à la première annonce, puis conservé localement.
+
 ## Photos
 
 Les portraits des agents viennent du stockage public du projet Supabase dédié et sont aussi servis depuis `public/avatars/`.

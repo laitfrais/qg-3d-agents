@@ -1,7 +1,6 @@
-import { FEMALE_AGENTS } from "./avatar-looks";
 import { GROK_BOT_ID } from "./ids";
+import { renderArrival } from "./piper-voice";
 import { useQgStore } from "./store";
-import { speakerGender, voiceSlot } from "./tts-voices";
 
 type SpeechRec = {
   lang: string;
@@ -17,7 +16,6 @@ type SpeechRec = {
 
 let speakGeneration = 0;
 let currentAudio: HTMLAudioElement | null = null;
-let neuralAvailable: boolean | null = null;
 
 /** `claims` of an automatic announcement; `heard` once sound has been asked for. */
 type Utterance = { agentKey: string; sentences: string[]; claims: string[]; heard: boolean; neural: boolean };
@@ -64,28 +62,12 @@ function whenVoicesReady(): Promise<SpeechSynthesisVoice[]> {
   });
 }
 
-function voiceScore(voice: SpeechSynthesisVoice): number {
-  const name = voice.name.toLowerCase();
-  if (/natural|online/.test(name)) return 3;
-  if (/google français|google francais/.test(name)) return 2;
-  return 1;
-}
-
-function looksFemale(voice: SpeechSynthesisVoice): boolean {
-  return /denise|eloise|vivienne|hortense|julie|marie|am[eé]lie|audrey|female|femme|caroline|celine|léa|lea/i.test(voice.name);
-}
-
-function looksMale(voice: SpeechSynthesisVoice): boolean {
-  return /henri|remy|rémy|paul|thomas|nicolas|claude|male|homme|alain/i.test(voice.name);
-}
-
-function pickBrowserVoice(voices: SpeechSynthesisVoice[], agentKey: string): SpeechSynthesisVoice | null {
-  if (voices.length === 0) return null;
-  const ranked = [...voices].sort((a, b) => voiceScore(b) - voiceScore(a) || a.name.localeCompare(b.name));
-  const female = speakerGender(agentKey) === "female" || FEMALE_AGENTS.has(agentKey);
-  const gendered = ranked.filter((voice) => (female ? looksFemale(voice) && !looksMale(voice) : looksMale(voice) && !looksFemale(voice)));
-  const pool = gendered.length > 0 ? gendered : ranked;
-  return pool[voiceSlot(agentKey) % pool.length] ?? ranked[0] ?? null;
+/** Natural or online French first, then Google français, then any French voice. */
+export function pickBrowserVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+  const french = voices.filter((voice) => voice.lang.toLowerCase().startsWith("fr"));
+  if (french.length === 0) return null;
+  const named = (pattern: RegExp) => french.find((voice) => pattern.test(voice.name));
+  return named(/natural|online/i) ?? named(/google français|google francais/i) ?? french.find((voice) => voice.lang.toLowerCase() === "fr-fr") ?? french[0];
 }
 
 /** Voice key, and the text to say. Arrival lines already name the agent. */
@@ -107,20 +89,21 @@ export function splitSpeech(text: string): string[] {
 }
 
 function speakBrowser(item: Utterance, generation: number): Promise<void> {
-  const { sentences, agentKey } = item;
+  const { sentences } = item;
   if (typeof window === "undefined" || !window.speechSynthesis) return Promise.resolve();
   return whenVoicesReady().then(
     (voices) =>
       new Promise<void>((done) => {
         if (generation !== speakGeneration) return done();
-        const voice = pickBrowserVoice(voices, agentKey);
+        const voice = pickBrowserVoice(voices);
         const speakNext = (index: number) => {
           if (generation !== speakGeneration || index >= sentences.length) return done();
           const utter = new SpeechSynthesisUtterance(sentences[index]);
           utter.lang = "fr-FR";
           utter.voice = voice;
           utter.pitch = 1;
-          utter.rate = 1;
+          utter.rate = 0.95;
+          utter.volume = 0.8;
           // Some browsers never report the end: the queue must not stay stuck.
           let over = false;
           const next = () => {
@@ -140,26 +123,24 @@ function speakBrowser(item: Utterance, generation: number): Promise<void> {
   );
 }
 
-async function speakNeural(item: Utterance, generation: number): Promise<boolean> {
-  const { agentKey } = item;
+async function speakPiper(item: Utterance, generation: number): Promise<boolean> {
+  if (!item.neural) return false;
   const text = item.sentences.join(" ");
-  if (!item.neural || neuralAvailable === false) return false;
   try {
-    const response = await fetch("/api/tts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text, agentId: agentKey, purpose: "arrival" }),
-    });
-    if (response.status === 204) {
-      neuralAvailable = false;
-      return false;
-    }
-    if (!response.ok) return false;
-    const blob = await response.blob();
-    if (generation !== speakGeneration || blob.size < 32) return false;
-    neuralAvailable = true;
+    // A stuck model load must not silence the announcement: fall back, and ignore a late result.
+    let timer = 0;
+    const blob = await Promise.race([
+      renderArrival(text),
+      new Promise<null>((resolve) => {
+        timer = window.setTimeout(() => resolve(null), 90_000);
+      }),
+    ]);
+    window.clearTimeout(timer);
+    if (!blob || generation !== speakGeneration) return false;
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
+    audio.volume = 0.8;
+    audio.playbackRate = 0.95;
     currentAudio = audio;
     const failed = await new Promise<boolean>((resolve) => {
       audio.onended = () => resolve(false);
@@ -186,7 +167,7 @@ function utterance(text: string, agentId: string, neural: boolean): Utterance | 
 function play(item: Utterance) {
   current = item;
   const generation = speakGeneration;
-  void speakNeural(item, generation)
+  void speakPiper(item, generation)
     .then((played) => {
       if (!played && generation === speakGeneration) return speakBrowser(item, generation);
     })
