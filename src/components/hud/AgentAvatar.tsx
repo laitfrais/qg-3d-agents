@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { agentInitials } from "@/lib/display";
+import { agentInitials, localAvatarPath } from "@/lib/display";
 import type { AgentRecord } from "@/lib/types";
 
 export function AgentAvatar({ agent, size = 28 }: { agent: AgentRecord; size?: number }) {
-  const local = `/avatars/${agent.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()}.png`;
+  const local = localAvatarPath(agent.name);
   const remote = agent.avatarUrl && agent.avatarUrl !== local ? agent.avatarUrl : null;
   const [failedId, setFailedId] = useState<string | null>(null);
   const src = failedId === agent.id && remote ? remote : local;

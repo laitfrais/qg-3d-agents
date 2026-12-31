@@ -210,6 +210,8 @@ const AVATAR_FILE: Record<string, string> = {
   Camille: "camille",
   Antoine: "antoine",
   Hugo: "hugo",
+  "Yannick · Support": "yannick",
+  "Bob · Support": "bob",
 };
 
 export function avatarUrlFor(name: string): string | null {

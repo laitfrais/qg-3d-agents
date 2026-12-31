@@ -5,6 +5,12 @@ export function agentDisplayName(agent: Pick<AgentRecord, "name" | "shortRole" |
   return post ? `${agent.name} · ${post}` : agent.name;
 }
 
+/** Local portrait: the first name before « · », accents stripped. */
+export function localAvatarPath(name: string): string {
+  const first = name.split(" · ")[0] ?? name;
+  return `/avatars/${first.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()}.png`;
+}
+
 export function agentInitials(name: string): string {
   // Separators such as "·" are not initials.
   const parts = name.trim().split(/\s+/).filter((part) => /[\p{L}\p{N}]/u.test(part));

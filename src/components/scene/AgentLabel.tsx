@@ -8,7 +8,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { agentInitials } from "@/lib/display";
+import { agentInitials, localAvatarPath } from "@/lib/display";
 import type { AgentRecord } from "@/lib/types";
 import { useQgStore } from "@/lib/store";
 import { placeLabel, releaseLabel } from "./label-layout";
@@ -25,7 +25,7 @@ const PULL = 0.7;
 type Content = { name: string; status: string; color: string; subject: string };
 
 function usePhoto(agent: AgentRecord): HTMLImageElement | null {
-  const local = `/avatars/${agent.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()}.png`;
+  const local = localAvatarPath(agent.name);
   const remote = agent.avatarUrl;
   const [photo, setPhoto] = useState<HTMLImageElement | null>(null);
 
