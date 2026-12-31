@@ -19,7 +19,7 @@ Ouvrir `http://localhost:3000`. `Ctrl/Cmd + K` ouvre la palette. `4` ouvre la ba
 
 Pour parler : maintenir `V` ou `Espace`, ou le bouton micro. Relâcher envoie la phrase. Un prénom en tête (« Sylvie, … », « Grok, … ») choisit le destinataire. Sinon, c’est l’agent sélectionné, celui au bureau, ou Grok Bot. Chrome ou Edge sont nécessaires.
 
-Les réponses sont lues à voix haute. Sans clé, le navigateur choisit une voix française naturelle (Edge Natural, puis Google français). Avec `ELEVENLABS_API_KEY` (ElevenLabs multilingual v2) ou, à défaut, `OPENAI_API_KEY` (gpt-4o-mini-tts), `/api/tts` synthétise la voix côté serveur. Ces clés restent optionnelles.
+Seule l'annonce d'arrivée dans la file est lue avec ElevenLabs, et seulement si `ELEVENLABS_API_KEY` est un secret de l'app. Le modèle est `eleven_flash_v2_5`, une voix française, en mp3. L'audio est gardé par empreinte du texte, pour ne pas régénérer la même phrase. Sans clé, ou si la synthèse échoue, le navigateur lit la phrase. Les autres lectures restent sur la voix du navigateur.
 
 ```bash
 npm test

@@ -2,6 +2,7 @@ import { arrivalAnnouncement, planArrivals, shortSubject } from "../src/lib/anno
 import { isAwaitingLeo } from "../src/lib/awaiting";
 import { SEED_WORLD } from "../src/lib/seed-world";
 import { announce, speakFrench, stopSpeech } from "../src/lib/speech";
+import { isArrivalAnnouncement } from "../src/lib/tts-arrival";
 import { useQgStore } from "../src/lib/store";
 import type { AgentStateRecord, ValidationItem } from "../src/lib/types";
 
@@ -53,7 +54,8 @@ Object.assign(globalThis, {
     },
   },
   fetch: async (_url: string, init: { body: string }) => {
-    requested.push((JSON.parse(init.body) as { text: string }).text);
+    const payload = JSON.parse(init.body) as { text: string; purpose?: string };
+    requested.push(`${payload.purpose ?? ""}:${payload.text}`);
     if (server === "off") return new Response(null, { status: 204 });
     if (server === "error") return new Response(null, { status: 500 });
     return new Response(new Uint8Array(64));
@@ -88,28 +90,41 @@ async function main() {
   const olivia = SEED_WORLD.agents.find((agent) => agent.name === "Olivia")!;
   const caroline = SEED_WORLD.agents.find((agent) => agent.name === "Caroline")!;
 
-  server = "error";
-  await say("Olivia a une question sur le questionnaire.", olivia.id);
-  equal("repli sur erreur : texte envoyé", requested, ["Olivia a une question sur le questionnaire."]);
-  equal("repli sur erreur : entendu une fois, sans intro", [played, uttered], [0, ["Olivia a une question sur le questionnaire."]]);
-
-  server = "blocked";
-  await say("Olivia a une question sur le questionnaire.", olivia.id);
-  equal("repli si lecture refusée : texte envoyé", requested, ["Olivia a une question sur le questionnaire."]);
-  equal("repli si lecture refusée : entendu une fois", [played, uttered], [0, ["Olivia a une question sur le questionnaire."]]);
-
   server = "ok";
   await say("Olivia a une question sur le questionnaire.", olivia.id);
-  equal("voix serveur : texte envoyé", requested, ["Olivia a une question sur le questionnaire."]);
-  equal("voix serveur : pas de seconde lecture", [played, uttered], [1, []]);
+  equal("lecture manuelle : pas d'appel ElevenLabs", requested, []);
+  equal("lecture manuelle : voix du navigateur", [played, uttered], [0, ["Olivia a une question sur le questionnaire."]]);
 
-  server = "cut";
-  await say("Olivia a une question sur le questionnaire.", olivia.id);
-  equal("coupure en cours : pas de répétition", [played, uttered], [1, []]);
+  const hearArrival = async (mode: typeof server) => {
+    server = mode;
+    uttered.length = 0;
+    requested.length = 0;
+    played = 0;
+    stopSpeech();
+    announce("Olivia a une question sur le questionnaire.", olivia.id, [`tts-${mode}-${checks}`]);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  };
 
-  server = "off";
-  await say("Olivia a une question sur le questionnaire.", olivia.id);
-  equal("sans clé : entendu une fois", [requested, uttered], [["Olivia a une question sur le questionnaire."], ["Olivia a une question sur le questionnaire."]]);
+  await hearArrival("error");
+  equal("arrivée, erreur serveur : texte d'arrivée seulement", requested, ["arrival:Olivia a une question sur le questionnaire."]);
+  equal("arrivée, erreur serveur : repli navigateur", [played, uttered], [0, ["Olivia a une question sur le questionnaire."]]);
+
+  await hearArrival("blocked");
+  equal("arrivée, lecture refusée : repli navigateur", [played, uttered], [0, ["Olivia a une question sur le questionnaire."]]);
+
+  await hearArrival("ok");
+  equal("arrivée : voix serveur", requested, ["arrival:Olivia a une question sur le questionnaire."]);
+  equal("arrivée : pas de seconde lecture", [played, uttered], [1, []]);
+
+  await hearArrival("cut");
+  equal("arrivée coupée en cours : pas de répétition", [played, uttered], [1, []]);
+
+  await hearArrival("off");
+  equal("arrivée sans clé : repli navigateur", [requested, uttered], [["arrival:Olivia a une question sur le questionnaire."], ["Olivia a une question sur le questionnaire."]]);
+
+  equal("phrase d'arrivée acceptée", isArrivalAnnouncement("Caroline a besoin de ta validation pour le loyer."), true);
+  equal("phrase de question acceptée", isArrivalAnnouncement("Olivia a une question sur le questionnaire."), true);
+  equal("réponse libre refusée", isArrivalAnnouncement("Vérifie le dossier Zorglub."), false);
 
   equal("sujet court", shortSubject("Brouillon du questionnaire des bénévoles prêt à relire."), "le questionnaire des bénévoles");
   equal(
@@ -256,6 +271,7 @@ async function main() {
   }, 1_100);
   equal("réponse démo : rien n'est dit", answer, []);
 
+  requested.length = 0;
   await say("   ", olivia.id);
   equal("texte vide muet", [uttered, requested], [[], []]);
 

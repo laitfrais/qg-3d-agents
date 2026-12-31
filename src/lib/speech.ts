@@ -20,7 +20,7 @@ let currentAudio: HTMLAudioElement | null = null;
 let neuralAvailable: boolean | null = null;
 
 /** `claims` of an automatic announcement; `heard` once sound has been asked for. */
-type Utterance = { agentKey: string; sentences: string[]; claims: string[]; heard: boolean };
+type Utterance = { agentKey: string; sentences: string[]; claims: string[]; heard: boolean; neural: boolean };
 let current: Utterance | null = null;
 let queue: Utterance[] = [];
 /** Messages already announced. Outlives playback, components and reloads. */
@@ -143,12 +143,12 @@ function speakBrowser(item: Utterance, generation: number): Promise<void> {
 async function speakNeural(item: Utterance, generation: number): Promise<boolean> {
   const { agentKey } = item;
   const text = item.sentences.join(" ");
-  if (neuralAvailable === false) return false;
+  if (!item.neural || neuralAvailable === false) return false;
   try {
     const response = await fetch("/api/tts", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text, agentId: agentKey }),
+      body: JSON.stringify({ text, agentId: agentKey, purpose: "arrival" }),
     });
     if (response.status === 204) {
       neuralAvailable = false;
@@ -176,11 +176,11 @@ async function speakNeural(item: Utterance, generation: number): Promise<boolean
   }
 }
 
-function utterance(text: string, agentId: string): Utterance | null {
+function utterance(text: string, agentId: string, neural: boolean): Utterance | null {
   if (typeof window === "undefined" || !text.trim()) return null;
   const { agentKey, spoken } = prepareSpeech(text, agentId);
   const sentences = splitSpeech(spoken);
-  return sentences.length > 0 ? { agentKey, sentences, claims: [], heard: false } : null;
+  return sentences.length > 0 ? { agentKey, sentences, claims: [], heard: false, neural } : null;
 }
 
 function play(item: Utterance) {
@@ -200,7 +200,7 @@ function play(item: Utterance) {
 
 /** Says it now: whatever was playing or waiting is dropped. */
 export function speakFrench(text: string, agentId: string) {
-  const item = utterance(text, agentId);
+  const item = utterance(text, agentId, false);
   if (!item) return;
   stopSpeech();
   play(item);
@@ -211,7 +211,7 @@ export function speakFrench(text: string, agentId: string) {
  * once only. Manual replays go through `speakFrench`. Returns how to withdraw it.
  */
 export function announce(text: string, agentId: string, ids: string[]): () => void {
-  const item = utterance(text, agentId);
+  const item = utterance(text, agentId, true);
   const claims = claimsFor(agentId, ids);
   if (!item || claims.some((claim) => said.has(claim))) {
     // Partly known: the rest is covered by what was already said.
