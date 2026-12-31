@@ -139,7 +139,6 @@ async function deliver(agentId: string, id: string) {
       }
       done += entry.file.size;
     }
-    const questionAt = useQgStore.getState().states[agentId]?.observedAt;
     const sent = await postJson<{ id: string; messageId: string }>("/api/leo/send", {
       agentId,
       body: item.text,
@@ -158,7 +157,7 @@ async function deliver(agentId: string, id: string) {
       store.ingestMessage(
         { id: sent.id, agentId, role: "user", content: body, source: "qg3d", attachments: [], createdAt: item.createdAt },
       );
-      useQgStore.getState().markReplied(agentId, questionAt);
+      useQgStore.getState().markReplied(agentId);
       useQgStore.getState().setAgentStatus(agentId, "working", "Traite ton message.");
     }
     await loadThreadFor(agentId);

@@ -332,7 +332,7 @@ function drawMonitor(canvas: HTMLCanvasElement) {
     else available += 1;
   }
   const pending = state.validations.filter((item) => item.status === "pending").length;
-  waiting = state.agents.filter((agent) => !agent.hidden && isAwaitingLeo(agent.id, state.states[agent.id], state.validations)).length;
+  waiting = state.agents.filter((agent) => !agent.hidden && isAwaitingLeo(agent.id, state.states[agent.id], state.validations, state.queueClearedAt[agent.id])).length;
   const total = Math.max(state.agents.length, 1);
   const progress = Math.min(1, (active + done) / total);
   const time = new Date(now).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });

@@ -1,8 +1,8 @@
 "use client";
 
 import { create } from "zustand";
-import { laterOf, settleReplied } from "./awaiting";
-import { stateMark, stateMessageId, type Announcement } from "./announce";
+import { isAwaitingLeo, laterOf, settleReplied, validationHoldsQueue } from "./awaiting";
+import { type Announcement } from "./announce";
 import {
   applyInboxAction,
   applyReplyRequest,
@@ -103,14 +103,17 @@ type QgState = {
   applyRemoteState: (state: AgentStateRecord) => void;
   /** Agent id to Léo's latest reply: persisted ones, plus those just sent from this tab. */
   repliedAt: Record<string, string>;
-  /** Call once a message is accepted. `questionAt`: the report that was on screen when Léo wrote. */
-  markReplied: (agentId: string, questionAt: string | undefined) => void;
+  /** Agent id to Léo's latest chat reply. Older pending files no longer keep the agent in the queue. */
+  queueClearedAt: Record<string, string>;
+  /** Call once a chat reply is accepted. Records the send time, so older files leave the queue. */
+  markReplied: (agentId: string) => void;
   applyWorld: (world: {
     demo: boolean;
     staleHours: number;
     agents: AgentRecord[];
     states: AgentStateRecord[];
     replies?: Record<string, string>;
+    queueReplies?: Record<string, string>;
     messages: ChatMessage[];
     events: ActivityEvent[];
     validations: ValidationItem[];
@@ -325,7 +328,7 @@ export const useQgStore = create<QgState>((set, get) => ({
         needsInput: Boolean(state?.needsInput || state?.status === "needs_input"),
         question: state?.question ?? null,
         pendingValidations: get()
-          .validations.filter((item) => item.agentId === id && item.status === "pending")
+          .validations.filter((item) => item.agentId === id && validationHoldsQueue(item, get().queueClearedAt[id]))
           .map((item) => item.id),
       };
     });
@@ -337,10 +340,11 @@ export const useQgStore = create<QgState>((set, get) => ({
       unread[agent.id] = countUnread(grouped[agent.id] ?? [], reads[agent.id]);
     }
     const spokenKeys: Record<string, string> = {};
-    for (const state of Object.values(get().states)) {
-      spokenKeys[stateMark(state)] = "seen";
+    for (const agent of get().agents) {
+      if (isAwaitingLeo(agent.id, get().states[agent.id], get().validations, get().queueClearedAt[agent.id])) {
+        spokenKeys[`arrival:${agent.id}`] = "seen";
+      }
     }
-    for (const item of get().validations) spokenKeys[`validation:${item.id}`] = item.status;
     set({ ready: true, unread, spokenKeys, voicePrimed: true });
   },
 
@@ -353,15 +357,16 @@ export const useQgStore = create<QgState>((set, get) => ({
     }
     const repliedAt = { ...get().repliedAt };
     for (const [agentId, at] of Object.entries(world.replies ?? {})) repliedAt[agentId] = laterOf(repliedAt[agentId], at)!;
+    const queueClearedAt = { ...get().queueClearedAt };
+    for (const [agentId, at] of Object.entries(world.queueReplies ?? {})) queueClearedAt[agentId] = laterOf(queueClearedAt[agentId], at)!;
     const states = world.states.map((state) => settleReplied(state, repliedAt[state.agentId]));
     const spokenKeys = { ...get().spokenKeys };
     if (!get().voiceWorldPrimed) {
-      for (const state of states) {
-        spokenKeys[stateMark(state)] = "seen";
-      }
-      for (const item of world.validations) spokenKeys[`validation:${item.id}`] = item.status;
-      for (const message of world.leoMessages) {
-        if (message.kind === "grok_reply") spokenKeys[`grok:${message.id}`] = message.body;
+      const byId = Object.fromEntries(states.map((state) => [state.agentId, state]));
+      for (const agent of world.agents) {
+        if (isAwaitingLeo(agent.id, byId[agent.id], world.validations, queueClearedAt[agent.id])) {
+          spokenKeys[`arrival:${agent.id}`] = "seen";
+        }
       }
     }
     const teamMembers = world.teamMembers ?? [];
@@ -377,6 +382,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       staleHours: world.staleHours,
       agents: world.agents.length > 0 ? world.agents : get().agents,
       repliedAt,
+      queueClearedAt,
       states: Object.fromEntries(states.map((state) => [state.agentId, state])),
       messages: grouped,
       events: world.events,
@@ -452,11 +458,17 @@ export const useQgStore = create<QgState>((set, get) => ({
   },
 
   repliedAt: {},
-  markReplied: (agentId, questionAt) => {
-    if (!questionAt) return;
-    const repliedAt = { ...get().repliedAt, [agentId]: laterOf(get().repliedAt[agentId], questionAt)! };
+  queueClearedAt: {},
+  markReplied: (agentId) => {
+    const at = new Date().toISOString();
+    const repliedAt = { ...get().repliedAt, [agentId]: laterOf(get().repliedAt[agentId], at)! };
+    const queueClearedAt = { ...get().queueClearedAt, [agentId]: laterOf(get().queueClearedAt[agentId], at)! };
     const state = get().states[agentId];
-    set({ repliedAt, states: state ? { ...get().states, [agentId]: settleReplied(state, repliedAt[agentId]) } : get().states });
+    set({
+      repliedAt,
+      queueClearedAt,
+      states: state ? { ...get().states, [agentId]: settleReplied(state, repliedAt[agentId]) } : get().states,
+    });
   },
 
   ingestMessage: (message) => {
@@ -509,7 +521,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       createdAt: new Date().toISOString(),
     };
     get().ingestMessage(message);
-    get().markReplied(agentId, get().states[agentId]?.observedAt);
+    get().markReplied(agentId);
     get().setAgentStatus(agentId, "working", "Traite ton message.");
     window.setTimeout(() => {
       get().simulateReply(
@@ -542,7 +554,6 @@ export const useQgStore = create<QgState>((set, get) => ({
     if (!agentId) return false;
     const text = body.trim() || (action === "approve" ? "Validé." : action === "reject" ? "Refusé." : "");
     if (!text) return false;
-    const questionAt = get().states[agentId]?.observedAt;
     const message: LeoMessage = {
       id: `leo-${Date.now()}`,
       targetAgentId: agentId,
@@ -558,7 +569,7 @@ export const useQgStore = create<QgState>((set, get) => ({
       if (!data) return false;
       if (data.id) message.id = data.id;
     }
-    get().markReplied(agentId, questionAt);
+    get().markReplied(agentId);
     set({ leoMessages: [...get().leoMessages, message], deskPanel: "reply" });
     return true;
   },
@@ -567,7 +578,6 @@ export const useQgStore = create<QgState>((set, get) => ({
     const current = get().validations.find((item) => item.id === id);
     if (!current) return false;
     const decidedAt = new Date().toISOString();
-    const questionAt = get().states[current.agentId]?.observedAt;
     if (!get().demoMode && !(await postToLeoApi("/api/leo/validation", { id, status, comment }))) return false;
     const message: LeoMessage = {
       id: `leo-val-${Date.now()}`,
@@ -585,8 +595,13 @@ export const useQgStore = create<QgState>((set, get) => ({
       ),
       leoMessages: [...get().leoMessages, message],
     });
-    // The decision also answers the question; other pending files keep the agent in the queue.
-    get().markReplied(current.agentId, questionAt);
+    // The decision answers the open question. Other pending files still queue the agent.
+    const repliedAt = { ...get().repliedAt, [current.agentId]: laterOf(get().repliedAt[current.agentId], decidedAt)! };
+    const asking = get().states[current.agentId];
+    set({
+      repliedAt,
+      states: asking ? { ...get().states, [current.agentId]: settleReplied(asking, repliedAt[current.agentId]) } : get().states,
+    });
     const more = get().validations.some((item) => item.agentId === current.agentId && item.status === "pending");
     if (!more && get().demoMode) get().setAgentStatus(current.agentId, "working", "Dossier traité.");
     return true;
@@ -672,7 +687,6 @@ export const useQgStore = create<QgState>((set, get) => ({
       deliveredAt: null,
     };
 
-    const questionAt = routed.target.kind === "agent" ? get().states[routed.target.id]?.observedAt : undefined;
     if (!get().demoMode) {
       const endpoint =
         routed.target.kind === "grok" ? "/api/leo/chat" : atDesk ? "/api/leo/reply" : "/api/leo/instruction";
@@ -691,7 +705,7 @@ export const useQgStore = create<QgState>((set, get) => ({
     }
 
     if (routed.target.kind === "agent") {
-      get().markReplied(routed.target.id, questionAt);
+      get().markReplied(routed.target.id);
     }
 
     const event: ActivityEvent = {
@@ -717,7 +731,6 @@ export const useQgStore = create<QgState>((set, get) => ({
 
     if (get().demoMode) {
       window.setTimeout(async () => {
-        const { markAnnounced, speakFrench } = await import("./speech");
         const deliveredAt = new Date().toISOString();
         const replyText =
           routed.target.kind === "grok"
@@ -748,11 +761,6 @@ export const useQgStore = create<QgState>((set, get) => ({
           });
         } else {
           get().setAgentStatus(routed.target.id, "done", replyText);
-          // A direct reply is said in full, not announced as a status.
-          const answered = get().states[routed.target.id];
-          get().markVoiceSpoken(stateMark(answered), "seen");
-          markAnnounced(routed.target.id, [stateMessageId(answered)]);
-          speakFrench(replyText, routed.target.id);
           useQgStore.setState({
             leoMessages: useQgStore.getState().leoMessages.map((item) =>
               item.id === message.id ? { ...item, deliveredAt } : item,

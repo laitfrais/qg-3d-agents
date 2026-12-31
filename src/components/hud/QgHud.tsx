@@ -26,7 +26,7 @@ import { InboxBoard, useInboxCards } from "./InboxBoard";
 import { TeamList, TeamPanel } from "./TeamPanel";
 import { agentDisplayName, isStale } from "@/lib/display";
 import { STATUS_COLOR, STATUS_LABEL, effectiveLiveStatus, showsSilent } from "@/lib/status";
-import { isAwaitingLeo } from "@/lib/awaiting";
+import { isAwaitingLeo, needsDecision } from "@/lib/awaiting";
 import { useQgStore } from "@/lib/store";
 import { useIsMobile, useIsTouch } from "@/lib/use-mobile";
 import { useVisualViewport } from "@/lib/use-visual-viewport";
@@ -72,6 +72,7 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
   const staleHours = useQgStore((state) => state.staleHours);
   const events = useQgStore((state) => state.events);
   const validations = useQgStore((state) => state.validations);
+  const queueClearedAt = useQgStore((state) => state.queueClearedAt);
   const openDesk = useQgStore((state) => state.openDesk);
   const voiceEvents = useQgStore((state) => state.voiceEvents);
   const walkNearbyId = useQgStore((state) => state.walkNearbyId);
@@ -244,7 +245,8 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
     return next;
   }, [agents, now, states]);
 
-  const waiting = agents.filter((agent) => !agent.hidden && isAwaitingLeo(agent.id, states[agent.id], validations));
+  const waiting = agents.filter((agent) => !agent.hidden && isAwaitingLeo(agent.id, states[agent.id], validations, queueClearedAt[agent.id]));
+  const decideCount = agents.filter((agent) => !agent.hidden && needsDecision(agent.id, states[agent.id], validations)).length;
   const pendingFiles = validations.filter((item) => item.status === "pending").length;
 
   const statusLabel = demoMode ? "Démo" : loadError ? "Hors ligne" : "En direct";
@@ -319,7 +321,7 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
             online={!demoMode && !loadError}
             inboxCount={inbox.cards.length}
             inboxActive={boardShown}
-            decideCount={waiting.length}
+            decideCount={decideCount}
             menuOpen={menuOpen}
             onInbox={() => {
               const open = !boardShown;
@@ -363,7 +365,7 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
               Attendent ta réponse · {inbox.cards.length}
             </button>
             <button className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => openDesk("reply")}>
-              À décider · {waiting.length}
+              À décider · {decideCount}
             </button>
             <button className="rounded-full border border-white/40 bg-[#f6f1e7]/88 px-3 py-1.5 text-xs text-[#2a2118] shadow-sm backdrop-blur-md" onClick={() => openDesk("validations")}>
               Dossiers · {pendingFiles}

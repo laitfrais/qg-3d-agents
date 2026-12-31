@@ -28,8 +28,10 @@ export type WorldSnapshot = {
   staleHours: number;
   agents: AgentRecord[];
   states: AgentStateRecord[];
-  /** Agent id to Léo's latest reply since its question. */
+  /** Agent id to Léo's latest reply that answers the open question. */
   replies?: Record<string, string>;
+  /** Agent id to Léo's latest chat reply. Older pending files no longer queue the agent. */
+  queueReplies?: Record<string, string>;
   messages: ChatMessage[];
   events: ActivityEvent[];
   validations: ValidationItem[];
@@ -153,8 +155,6 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     seenAt: row.seen_at ? String(row.seen_at) : null,
   }));
 
-  const replies = await loadReplies(supabase, worldId, states);
-
   const messages: ChatMessage[] = [...(messagesRes.data ?? [])].reverse().map((row) => ({
     id: String(row.id),
     agentId: String(row.agent_id),
@@ -182,6 +182,8 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     ? []
     : (validationsRes.data ?? []).map((row) => mapValidation(row as Record<string, unknown>));
 
+  const { replies, queueReplies } = await loadReplies(supabase, worldId, states, validations);
+
   const leoMessages: LeoMessage[] = leoRes.error
     ? []
     : [...(leoRes.data ?? [])].reverse().map((row) => mapLeoMessage(row as Record<string, unknown>));
@@ -205,6 +207,7 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
     agents,
     states,
     replies,
+    queueReplies,
     messages,
     events,
     validations,

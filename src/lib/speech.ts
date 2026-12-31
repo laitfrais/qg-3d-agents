@@ -1,6 +1,5 @@
 import { FEMALE_AGENTS } from "./avatar-looks";
 import { GROK_BOT_ID } from "./ids";
-import { withSpokenIntro } from "./speech-intro";
 import { useQgStore } from "./store";
 import { speakerGender, voiceSlot } from "./tts-voices";
 
@@ -89,17 +88,14 @@ function pickBrowserVoice(voices: SpeechSynthesisVoice[], agentKey: string): Spe
   return pool[voiceSlot(agentKey) % pool.length] ?? ranked[0] ?? null;
 }
 
-const GROK_BOT = { name: "Grok Bot", shortRole: "", roleLabel: "" };
-
-/** Voice key, and the text to say: introduced when the speaker is known. */
+/** Voice key, and the text to say. Arrival lines already name the agent. */
 function prepareSpeech(text: string, agentId: string): { agentKey: string; spoken: string } {
   if (agentId === "grok-bot" || agentId === GROK_BOT_ID) {
-    return { agentKey: "grok-bot", spoken: withSpokenIntro(text, GROK_BOT) };
+    return { agentKey: "grok-bot", spoken: text };
   }
   const agent = useQgStore.getState().agents.find((item) => item.id === agentId || item.externalId === agentId);
   if (!agent) return { agentKey: agentId, spoken: text };
-  const female = speakerGender(agent.externalId) === "female" || FEMALE_AGENTS.has(agent.externalId);
-  return { agentKey: agent.externalId, spoken: withSpokenIntro(text, agent, female) };
+  return { agentKey: agent.externalId, spoken: text };
 }
 
 export function splitSpeech(text: string): string[] {

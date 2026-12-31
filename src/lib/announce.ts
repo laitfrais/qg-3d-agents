@@ -1,5 +1,6 @@
 /** Spoken-only wording of automatic announcements. Stored and displayed texts never change. */
 
+import { validationHoldsQueue } from "./awaiting";
 import type { AgentStateRecord, ValidationItem } from "./types";
 
 // Nouns we know the gender of: enough to say « sur le / la / l' / les ».
@@ -194,6 +195,28 @@ export function questionAnnouncement(...texts: string[]): string {
   return found.article ? `Question sur ${found.phrase}.` : `Question : ${found.phrase}.`;
 }
 
+/** Short subject for the one arrival sentence. Empty when nothing readable remains. */
+export function shortSubject(...texts: string[]): string {
+  const found = topic(texts);
+  if (found?.phrase) return found.phrase;
+  const value = plain(texts.find((text) => text.trim()) ?? "")
+    .replace(/[.…]+$/, "")
+    .trim();
+  if (!value) return "";
+  if (value.length <= 80) return value;
+  const cut = value.slice(0, 80);
+  const at = cut.lastIndexOf(" ");
+  return (at > 40 ? cut.slice(0, at) : cut).trim();
+}
+
+/** The only spoken line: a new arrival at Léo's desk. */
+export function arrivalAnnouncement(name: string, kind: "question" | "validation", subject: string): string {
+  const who = name.trim();
+  const about = subject.trim();
+  if (!who || !about) return "";
+  return kind === "validation" ? `${who} a besoin de ta validation pour ${about}.` : `${who} a une question sur ${about}.`;
+}
+
 /** A status report: its first sentence, without the details. */
 export function briefStatus(text: string): string {
   let first = sentences(text)[0] ?? "";
@@ -263,63 +286,41 @@ export function isShortened({ spoken, full }: Announcement): boolean {
   return bare(spoken) !== bare(full);
 }
 
-/** A question and its file are one request, even when they arrive a few seconds apart. */
-const SAME_REQUEST_MS = 60_000;
-
-export type Asked = Map<string, { kind: "state" | "validation"; at: number }>;
+export function arrivalMark(agentId: string): string {
+  return `arrival:${agentId}`;
+}
 
 /**
- * What is new since `spokenKeys`: `say` in order, `shortened` to offer in full,
- * `muted` already covered by another announcement, `changed` to drop from the list.
- * `asked` remembers who just asked, so one request is not announced twice.
+ * Speak only when an agent newly starts waiting for Léo.
+ * Agents already waiting, status changes, replies and reloads stay silent.
+ * A later stay, after the agent has left, is a new arrival.
  */
-export function planAnnouncements(
+export function planArrivals(
+  agents: Array<{ id: string; name: string }>,
   states: Record<string, AgentStateRecord>,
   validations: ValidationItem[],
+  queueClearedAt: Record<string, string>,
   spokenKeys: Record<string, string>,
-  asked: Asked,
-  now: number,
-): { marks: [string, string][]; changed: string[]; say: Announcement[]; muted: Announcement[]; shortened: Announcement[] } {
+  awaitingOf: (agentId: string) => boolean,
+): { marks: [string, string][]; say: Announcement[] } {
   const marks: [string, string][] = [];
   const say: Announcement[] = [];
-  const shortened: Announcement[] = [];
-  const muted: Announcement[] = [];
-  const changed: string[] = [];
-  const askedByOther = (agentId: string, kind: "state" | "validation") => {
-    const last = asked.get(agentId);
-    return Boolean(last && last.kind !== kind && now - last.at < SAME_REQUEST_MS);
-  };
-  const add = (item: Announcement, quiet: boolean) => {
-    if (!item.spoken) return;
-    if (isShortened(item)) shortened.push(item);
-    if (quiet) {
-      muted.push(item);
-      return;
+  for (const agent of agents) {
+    const key = arrivalMark(agent.id);
+    const awaiting = awaitingOf(agent.id);
+    if (!awaiting) {
+      if (spokenKeys[key]) marks.push([key, ""]);
+      continue;
     }
-    const twin = say.find((other) => other.agentId === item.agentId && other.spoken === item.spoken);
-    if (twin) twin.ids.push(...item.ids);
-    else say.push(item);
-  };
-
-  for (const state of Object.values(states)) {
-    // Every report seen is kept: an older reload arriving late is not news.
-    const mark = stateMark(state);
-    if (spokenKeys[mark]) continue;
-    marks.push([mark, "seen"]);
-    changed.push(`state:${state.agentId}`);
-    const asking = isAsking(state);
-    const item = stateAnnouncement(state);
-    add(item, asking && askedByOther(state.agentId, "state"));
-    if (asking && item.spoken) asked.set(state.agentId, { kind: "state", at: now });
+    if (spokenKeys[key]) continue;
+    const files = validations.filter((item) => item.agentId === agent.id && validationHoldsQueue(item, queueClearedAt[agent.id]));
+    const state = states[agent.id];
+    const kind = files.length > 0 ? "validation" : "question";
+    const subject = kind === "validation" ? shortSubject(files[0].title, files[0].summary) : shortSubject(state?.question ?? "", state?.summary ?? "");
+    const spoken = arrivalAnnouncement(agent.name, kind, subject);
+    marks.push([key, "seen"]);
+    if (!spoken) continue;
+    say.push({ key, agentId: agent.id, spoken, full: spoken, ids: [key] });
   }
-  for (const item of validations) {
-    const key = `validation:${item.id}`;
-    if (item.status !== "pending" || spokenKeys[key]) continue;
-    marks.push([key, item.status]);
-    changed.push(key);
-    const quiet = askedByOther(item.agentId, "validation");
-    add(validationAnnouncement(item), quiet);
-    if (!quiet) asked.set(item.agentId, { kind: "validation", at: now });
-  }
-  return { marks, changed, say, muted, shortened };
+  return { marks, say };
 }
