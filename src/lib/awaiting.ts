@@ -27,13 +27,21 @@ export function validationHoldsQueue(item: ValidationItem, queueClearedAt: strin
   return item.status === "pending" && !replyCovers(item.createdAt, queueClearedAt);
 }
 
+/**
+ * True when Léo still owes this agent a look: a question newer than his last
+ * reply, or a pending validation created after that reply. Status is ignored:
+ * on_break, offline, done and waiting_work still come to the desk.
+ * `repliedAt` is optional because callers usually pass a state already settled
+ * against that reply.
+ */
 export function isAwaitingLeo(
   agentId: string,
   state: AgentStateRecord | undefined,
   validations: ValidationItem[],
   queueClearedAt?: string,
+  repliedAt?: string,
 ): boolean {
-  if (state && isAsking(state)) return true;
+  if (state && isAsking(state) && !replyCovers(state.observedAt, repliedAt)) return true;
   return validations.some((item) => item.agentId === agentId && validationHoldsQueue(item, queueClearedAt));
 }
 

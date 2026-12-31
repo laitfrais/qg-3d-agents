@@ -120,6 +120,8 @@ export async function loadWorldSnapshot(): Promise<WorldSnapshot | { error: stri
   ]);
 
   if (agentsRes.error || statesRes.error) return { error: "lecture_impossible" };
+  // An empty list would hide every agent whose only reason to queue is a file.
+  if (validationsRes.error) return { error: "lecture_impossible" };
 
   const seedByExternal = new Map(SEED_WORLD.agents.map((agent) => [agent.externalId, agent]));
   const agents: AgentRecord[] = (agentsRes.data ?? [])

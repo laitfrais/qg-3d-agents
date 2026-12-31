@@ -24,6 +24,7 @@ import { effectiveLiveStatus, normalizeStatus } from "./status";
 import {
   initOfficeSim,
   setLiveReader,
+  setOfficeAgents,
   setWorldReady,
 } from "./office-sim";
 import type {
@@ -325,8 +326,13 @@ export const useQgStore = create<QgState>((set, get) => ({
       return {
         status: state?.status ?? "waiting_work",
         observedAt: state?.observedAt ?? new Date().toISOString(),
-        needsInput: Boolean(state?.needsInput || state?.status === "needs_input"),
-        question: state?.question ?? null,
+        needsInput: Boolean(
+          state &&
+            (state.needsInput || state.status === "needs_input" || state.question) &&
+            isAwaitingLeo(id, state, [], undefined, get().repliedAt[id]),
+        ),
+        question:
+          state && isAwaitingLeo(id, state, [], undefined, get().repliedAt[id]) ? (state.question ?? null) : null,
         pendingValidations: get()
           .validations.filter((item) => item.agentId === id && validationHoldsQueue(item, get().queueClearedAt[id]))
           .map((item) => item.id),
@@ -341,10 +347,11 @@ export const useQgStore = create<QgState>((set, get) => ({
     }
     const spokenKeys: Record<string, string> = {};
     for (const agent of get().agents) {
-      if (isAwaitingLeo(agent.id, get().states[agent.id], get().validations, get().queueClearedAt[agent.id])) {
+      if (isAwaitingLeo(agent.id, get().states[agent.id], get().validations, get().queueClearedAt[agent.id], get().repliedAt[agent.id])) {
         spokenKeys[`arrival:${agent.id}`] = "seen";
       }
     }
+    setOfficeAgents(get().agents);
     set({ ready: true, unread, spokenKeys, voicePrimed: true });
   },
 
@@ -364,7 +371,7 @@ export const useQgStore = create<QgState>((set, get) => ({
     if (!get().voiceWorldPrimed) {
       const byId = Object.fromEntries(states.map((state) => [state.agentId, state]));
       for (const agent of world.agents) {
-        if (isAwaitingLeo(agent.id, byId[agent.id], world.validations, queueClearedAt[agent.id])) {
+        if (isAwaitingLeo(agent.id, byId[agent.id], world.validations, queueClearedAt[agent.id], repliedAt[agent.id])) {
           spokenKeys[`arrival:${agent.id}`] = "seen";
         }
       }
@@ -406,6 +413,7 @@ export const useQgStore = create<QgState>((set, get) => ({
           ? "transmis"
           : get().voiceStatus,
     });
+    setOfficeAgents(get().agents);
   },
 
   setLoadError: (error) => {

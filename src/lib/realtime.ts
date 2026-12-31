@@ -56,12 +56,13 @@ export async function loadWorld(): Promise<void> {
     const response = await fetch("/api/world", { cache: "no-store" });
     const data = (await response.json()) as WorldPayload;
     if (!response.ok || data.error) {
-      store.setLoadError(data.error || "lecture_impossible");
+      // A refresh that fails must not empty a queue that was already on screen.
+      if (!store.remote) store.setLoadError(data.error || "lecture_impossible");
       return;
     }
     store.applyWorld(data);
   } catch {
-    store.setLoadError("lecture_impossible");
+    if (!store.remote) store.setLoadError("lecture_impossible");
   }
 }
 
@@ -79,11 +80,16 @@ export function startRealtime(): () => void {
     }, delay);
   };
 
-  void loadWorld().then(() => {
-    if (stopped || useQgStore.getState().demoMode) return;
+  const connect = () => {
+    if (stopped || source || useQgStore.getState().demoMode) return;
     source = new EventSource("/api/stream");
     source.addEventListener("state", (event) => {
       const row = JSON.parse((event as MessageEvent).data) as Record<string, unknown>;
+      // A partial row would look offline and drop a question. Reload instead.
+      if (typeof row.status !== "string" || !row.status) {
+        void loadWorld();
+        return;
+      }
       const mapped = mapState(row);
       if (mapped.agentId) useQgStore.getState().applyRemoteState(mapped);
     });
@@ -101,8 +107,15 @@ export function startRealtime(): () => void {
     source.onerror = () => {
       source?.close();
       source = null;
+      if (!stopped) {
+        window.setTimeout(() => {
+          if (!stopped && !source && !useQgStore.getState().demoMode) void loadWorld().then(() => connect());
+        }, 2_000);
+      }
     };
-  });
+  };
+
+  void loadWorld().then(() => connect());
 
   schedulePoll(8_000);
 

@@ -73,6 +73,7 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
   const events = useQgStore((state) => state.events);
   const validations = useQgStore((state) => state.validations);
   const queueClearedAt = useQgStore((state) => state.queueClearedAt);
+  const repliedAt = useQgStore((state) => state.repliedAt);
   const openDesk = useQgStore((state) => state.openDesk);
   const voiceEvents = useQgStore((state) => state.voiceEvents);
   const walkNearbyId = useQgStore((state) => state.walkNearbyId);
@@ -245,7 +246,7 @@ export function QgHud({ financesUrl }: { financesUrl: string | null }) {
     return next;
   }, [agents, now, states]);
 
-  const waiting = agents.filter((agent) => !agent.hidden && isAwaitingLeo(agent.id, states[agent.id], validations, queueClearedAt[agent.id]));
+  const waiting = agents.filter((agent) => !agent.hidden && isAwaitingLeo(agent.id, states[agent.id], validations, queueClearedAt[agent.id], repliedAt[agent.id]));
   const decideCount = agents.filter((agent) => !agent.hidden && needsDecision(agent.id, states[agent.id], validations)).length;
   const pendingFiles = validations.filter((item) => item.status === "pending").length;
 

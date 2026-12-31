@@ -29,7 +29,8 @@ export function showsSilent(status: DisplayStatus, stale: boolean): boolean {
 
 export function normalizeStatus(status: string | null | undefined): AgentStatus {
   if (status === "idle") return "waiting_work";
-  if (status === "offline") return "offline";
+  if (status === "offline" || status === "absent" || status === "Absent") return "offline";
+  if (status === "paused" || status === "pause" || status === "En pause") return "on_break";
   if (
     status === "waiting_work" ||
     status === "working" ||

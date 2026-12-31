@@ -7,6 +7,7 @@ import { getRuntime, setLiveReader, tickOffice, waitingAgentIds } from "../src/l
 import { SEED_WORLD } from "../src/lib/seed-world";
 import { loadThread } from "../src/lib/server/chat";
 import { loadReplies } from "../src/lib/server/replies";
+import { normalizeStatus } from "../src/lib/status";
 import { useQgStore } from "../src/lib/store";
 import type { AgentStateRecord, AgentStatus, ValidationItem } from "../src/lib/types";
 
@@ -43,6 +44,18 @@ function checkRule() {
   check(isAwaitingLeo(first.id, settleReplied(asking, at(11)), [file(first.id, 12)], at(11)), "a newer validation does not return");
   check(isAwaitingLeo(first.id, undefined, [file(first.id)]), "a pending file alone does not queue");
   check(!isAwaitingLeo(second.id, undefined, [file(first.id)]), "another agent's file queued this one");
+  // Guèze: on_break since 13:31, validation created after the last reply. Status must not hide the file.
+  const held: AgentStatus[] = ["on_break", "offline", "done", "waiting_work", "working"];
+  for (const status of held) {
+    const paused = state(first.id, status, 20);
+    check(isAwaitingLeo(first.id, paused, [file(first.id, 30)], at(11)), `${status} hid a newer validation`);
+    check(!isAwaitingLeo(first.id, paused, [file(first.id, 8)], at(11)), `${status} queued an older validation`);
+    check(isAwaitingLeo(first.id, state(first.id, status, 30, "Tu valides ?"), [], at(11), at(11)), `${status} hid a newer question`);
+    check(!isAwaitingLeo(first.id, settleReplied(state(first.id, status, 10, "Tu valides ?"), at(11)), [], at(11), at(11)), `${status} kept an answered question`);
+  }
+  check(isAwaitingLeo(first.id, state(first.id, "on_break", 20), [file(first.id, 30, "mails-b1")], at(11)), "Guèze on break stayed out of the queue");
+  check(normalizeStatus("paused") === "on_break" && normalizeStatus("En pause") === "on_break", "paused status was not read as on break");
+  check(normalizeStatus("absent") === "offline" && normalizeStatus("Absent") === "offline", "absent status was not read as offline");
 }
 
 async function checkQueries() {
@@ -201,6 +214,27 @@ function checkPlacement() {
       check(inOffice().join() === HECTOR, `${hour} ${next}: Léo's office holds ${inOffice()}`);
     }
   }
+  // A newer file brings the agent over even while the status says pause or absent.
+  for (const held of ["on_break", "offline"] as AgentStatus[]) {
+    status = held;
+    setLiveReader((id) => ({
+      status: id === first.id ? held : status,
+      observedAt: new Date().toISOString(),
+      needsInput: false,
+      question: null,
+      pendingValidations: id === first.id ? ["mails-b1"] : [],
+    }));
+    run(40);
+    check(waitingAgentIds().includes(first.id) && inOffice().includes(first.id), `${held} kept a newer validation out of the queue`);
+    setLiveReader((id) => ({
+      status: id === asker ? "needs_input" : status,
+      observedAt: new Date().toISOString(),
+      needsInput: id === asker,
+    }));
+    run(40);
+    check(atDesk(first.id), `${held} agent did not go back once the file stopped holding the queue`);
+  }
+
   asker = first.id;
   run(40);
   check(waitingAgentIds().join() === first.id && inOffice().includes(first.id), "the asking agent does not come");

@@ -68,10 +68,27 @@ function releaseAgent(agentId: string) {
   }
 }
 
+type OfficeAgent = { id: string; deskSlot: string; externalId?: string };
+
+let officeAgents: OfficeAgent[] = SEED_WORLD.agents;
+
+function agentFor(id: string): OfficeAgent | undefined {
+  return (
+    officeAgents.find((item) => item.id === id) ??
+    SEED_WORLD.agents.find((item) => item.id === id || item.externalId === id)
+  );
+}
+
+/** Live rows can use the database id. The desk still comes from that agent. */
+export function setOfficeAgents(agents: OfficeAgent[]) {
+  officeAgents = agents.length > 0 ? agents : SEED_WORLD.agents;
+  for (const agent of officeAgents) ensureRuntime(agent.id);
+}
+
 function ensureRuntime(id: string): AgentRuntime {
   const existing = runtimes.get(id);
   if (existing) return existing;
-  const agent = SEED_WORLD.agents.find((item) => item.id === id);
+  const agent = agentFor(id);
   const desk = agent ? DESK_BY_ID.get(agent.deskSlot) : undefined;
   const runtime: AgentRuntime = {
     id,
@@ -97,7 +114,7 @@ function ensureRuntime(id: string): AgentRuntime {
 
 export function initOfficeSim() {
   if (runtimes.size > 0) return;
-  for (const agent of SEED_WORLD.agents) ensureRuntime(agent.id);
+  for (const agent of officeAgents) ensureRuntime(agent.id);
 }
 
 export function setLiveReader(reader: (id: string) => LiveView) {
@@ -155,7 +172,7 @@ function arrive(runtime: AgentRuntime) {
 }
 
 function deskGoal(agentId: string): { x: number; z: number; yaw: number; slotId: string; beside: { x: number; z: number } } | null {
-  const agent = SEED_WORLD.agents.find((item) => item.id === agentId);
+  const agent = agentFor(agentId);
   if (!agent) return null;
   const desk = DESK_BY_ID.get(agent.deskSlot);
   if (!desk) return null;
@@ -253,7 +270,7 @@ function decide(runtime: AgentRuntime, nowMs: number) {
 const waitQueue: string[] = [];
 
 function syncWaitQueue() {
-  for (const agent of SEED_WORLD.agents) {
+  for (const agent of officeAgents) {
     const waiting = needsLeo(agent.id);
     const index = waitQueue.indexOf(agent.id);
     if (waiting && index < 0) waitQueue.push(agent.id);
@@ -296,7 +313,7 @@ export function tickOffice(dt: number, nowMs = Date.now()) {
     lastDecide = nowMs;
     syncWaitQueue();
   }
-  for (const agent of SEED_WORLD.agents) {
+  for (const agent of officeAgents) {
     const runtime = ensureRuntime(agent.id);
     if (shouldDecide) decide(runtime, nowMs);
     if (placed && runtime.pose === "walk") followPath(runtime, dt);

@@ -149,6 +149,7 @@ export function VoiceReplies() {
   const states = useQgStore((state) => state.states);
   const validations = useQgStore((state) => state.validations);
   const queueClearedAt = useQgStore((state) => state.queueClearedAt);
+  const repliedAt = useQgStore((state) => state.repliedAt);
   const leoMessages = useQgStore((state) => state.leoMessages);
   const spokenKeys = useQgStore((state) => state.spokenKeys);
   const markVoiceSpoken = useQgStore((state) => state.markVoiceSpoken);
@@ -169,11 +170,11 @@ export function VoiceReplies() {
       });
     }
     const plan = planArrivals(agents, states, validations, queueClearedAt, spokenKeys, (agentId) =>
-      isAwaitingLeo(agentId, states[agentId], validations, queueClearedAt[agentId]),
+      isAwaitingLeo(agentId, states[agentId], validations, queueClearedAt[agentId], repliedAt[agentId]),
     );
     for (const [key, value] of plan.marks) markVoiceSpoken(key, value);
     for (const item of plan.say) announce(item.spoken, item.agentId, item.ids);
-  }, [agents, leoMessages, markVoiceSpoken, primed, queueClearedAt, ready, spokenKeys, states, validations]);
+  }, [agents, leoMessages, markVoiceSpoken, primed, queueClearedAt, ready, repliedAt, spokenKeys, states, validations]);
 
   return null;
 }
