@@ -1,6 +1,6 @@
 /* Who stands in Léo's office, and what takes an agent out of the queue. */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isAwaitingLeo, settleReplied } from "../src/lib/awaiting";
+import { isAwaitingLeo, needsDecision, settleReplied } from "../src/lib/awaiting";
 import { ZONE_BOUNDS, pointInAabb } from "../src/lib/building-plan";
 import { DESK_BY_ID, DESKS } from "../src/lib/office-plan";
 import { getRuntime, setLiveReader, tickOffice, waitingAgentIds } from "../src/lib/office-sim";
@@ -26,9 +26,9 @@ function state(agentId: string, status: AgentStatus, minutes: number, question: 
   };
 }
 
-const file = (agentId: string): ValidationItem => ({
-  id: "file-1", agentId, title: "Dossier", summary: "", link: null, kind: "autre",
-  status: "pending", leoComment: "", createdAt: at(0), decidedAt: null,
+const file = (agentId: string, created = 0, id = "file-1"): ValidationItem => ({
+  id, agentId, title: "Dossier", summary: "", link: null, kind: "autre",
+  status: "pending", leoComment: "", createdAt: at(created), decidedAt: null,
 });
 
 function checkRule() {
@@ -38,13 +38,19 @@ function checkRule() {
   check(!isAwaitingLeo(first.id, settleReplied(asking, at(11)), []), "a reply after the question does not remove");
   check(!isAwaitingLeo(first.id, settleReplied(asking, at(11).replace("Z", "+00:00")), []), "database timestamps are misread");
   check(isAwaitingLeo(first.id, settleReplied(state(first.id, "needs_input", 12, "Et ça ?"), at(11)), []), "a newer question does not return");
-  check(isAwaitingLeo(first.id, settleReplied(asking, at(11)), [file(first.id)]), "a reply decided a formal validation");
+  check(!isAwaitingLeo(first.id, settleReplied(asking, at(11)), [file(first.id)], at(11)), "a reply left an older formal validation in the queue");
+  check(needsDecision(first.id, settleReplied(asking, at(11)), [file(first.id)]), "a pending file stopped counting as a decision");
+  check(isAwaitingLeo(first.id, settleReplied(asking, at(11)), [file(first.id, 12)], at(11)), "a newer validation does not return");
+  check(isAwaitingLeo(first.id, undefined, [file(first.id)]), "a pending file alone does not queue");
   check(!isAwaitingLeo(second.id, undefined, [file(first.id)]), "another agent's file queued this one");
 }
 
 async function checkQueries() {
   const calls: string[][] = [];
-  const rows: Record<string, Array<{ created_at: string }>> = { leo_messages: [{ created_at: at(11) }], agent_messages: [] };
+  const rows: Record<string, Array<{ created_at: string; kind?: string }>> = {
+    leo_messages: [{ created_at: at(11), kind: "chat" }],
+    agent_messages: [],
+  };
   const fake = {
     from(table: string) {
       const filters = [table];
@@ -60,15 +66,25 @@ async function checkQueries() {
       return query;
     },
   } as unknown as SupabaseClient;
-  const replies = await loadReplies(fake, "world", [state(first.id, "needs_input", 10), state(second.id, "working", 10)]);
-  check(replies[first.id] === at(11) && !(second.id in replies), "persisted reply not returned");
+  const loaded = await loadReplies(fake, "world", [state(first.id, "needs_input", 10), state(second.id, "working", 10)]);
+  check(loaded.replies[first.id] === at(11) && loaded.queueReplies[first.id] === at(11) && !(second.id in loaded.replies), "persisted reply not returned");
   check(calls.length === 2, "only asking agents should be queried");
   const leo = calls.find((call) => call[0] === "leo_messages")!;
-  for (const filter of [`target_agent_id=${first.id}`, "imported=false", `created_at>=${at(10)}`, "kind in answer,chat,instruction,validation_decision"]) {
+  for (const filter of [`target_agent_id=${first.id}`, "imported=false", "kind in answer,chat,instruction,validation_decision"]) {
     check(leo.includes(filter), `leo_messages: missing ${filter}`);
   }
+  check(!leo.some((filter) => filter.startsWith("created_at>=")), "leo_messages still drops replies older than the question");
   const mirror = calls.find((call) => call[0] === "agent_messages")!;
   for (const filter of [`agent_id=${first.id}`, "role=user", "source=qg3d"]) check(mirror.includes(filter), `agent_messages: missing ${filter}`);
+
+  calls.length = 0;
+  const pending = await loadReplies(fake, "world", [state(second.id, "working", 10)], [file(second.id)]);
+  check(pending.queueReplies[second.id] === at(11), "a pending file did not load the chat reply");
+  check(calls.some((call) => call.includes(`target_agent_id=${second.id}`)), "an agent with only a pending file was not queried");
+
+  rows.leo_messages = [{ created_at: at(12), kind: "validation_decision" }];
+  const decided = await loadReplies(fake, "world", [state(first.id, "needs_input", 10)]);
+  check(decided.replies[first.id] === at(12) && !(first.id in decided.queueReplies), "a dossier decision cleared the queue");
 }
 
 /** The server thread keeps the delivered message and hides the signal. */
@@ -94,15 +110,21 @@ async function checkThread() {
 
 async function checkStore() {
   const store = () => useQgStore.getState();
-  const world = (states: AgentStateRecord[], replies: Record<string, string> = {}) =>
+  const world = (
+    states: AgentStateRecord[],
+    replies: Record<string, string> = {},
+    validations: ValidationItem[] = [],
+    queueReplies: Record<string, string> = replies,
+  ) =>
     store().applyWorld({
-      demo: false, staleHours: 4, agents: SEED_WORLD.agents, states, replies, messages: [], events: [],
-      validations: [], leoMessages: [], inbox: [], liveData: {},
+      demo: false, staleHours: 4, agents: SEED_WORLD.agents, states, replies, queueReplies, messages: [], events: [],
+      validations, leoMessages: [], inbox: [], liveData: {},
     });
-  const queued = (id: string) => isAwaitingLeo(id, store().states[id], store().validations);
+  const queued = (id: string) => isAwaitingLeo(id, store().states[id], store().validations, store().queueClearedAt[id]);
   store().hydrate();
   const asking = state(first.id, "needs_input", 10, "Oui ou non ?");
-  world([asking]);
+  const pending = file(first.id, 8);
+  world([asking], {}, [pending]);
   const realFetch = globalThis.fetch;
   try {
     globalThis.fetch = async () => new Response("{}", { status: 500 });
@@ -113,17 +135,28 @@ async function checkStore() {
     check((await store().answerSpeaker("answer", "oui")) === false && queued(first.id), "an offline send removed the agent");
     globalThis.fetch = async () => Response.json({ ok: true, id: "row" });
     check((await store().answerSpeaker("answer", "oui")) === true && !queued(first.id), "a sent answer left the agent queued");
+    check(store().validations.some((item) => item.id === pending.id && item.status === "pending"), "the reply decided the formal validation");
+    check(needsDecision(first.id, store().states[first.id], store().validations), "the pending file left À décider");
   } finally {
     globalThis.fetch = realFetch;
   }
-  world([asking]);
+  world([asking], {}, [pending]);
   check(!queued(first.id), "a refresh brought an answered agent back");
   // Another device, or after a reload: only what the server says.
-  useQgStore.setState({ repliedAt: {} });
-  world([asking], { [first.id]: at(11) });
+  useQgStore.setState({ repliedAt: {}, queueClearedAt: {} });
+  world([asking], { [first.id]: at(11) }, [pending], { [first.id]: at(11) });
   check(!queued(first.id), "a persisted reply is ignored after a reload");
-  world([state(first.id, "needs_input", 12, "Autre question ?")], { [first.id]: at(11) });
+  check(needsDecision(first.id, store().states[first.id], store().validations), "reload dropped the pending file from decisions");
+  world([state(first.id, "needs_input", 12, "Autre question ?")], { [first.id]: at(11) }, [pending], { [first.id]: at(11) });
   check(queued(first.id), "a newer question stays hidden");
+  world([state(first.id, "working", 12)], { [first.id]: at(11) }, [pending, file(first.id, 13, "file-2")], { [first.id]: at(11) });
+  check(queued(first.id), "a newer validation stays hidden");
+
+  useQgStore.setState({ repliedAt: {}, queueClearedAt: {}, demoMode: true });
+  world([asking], {}, [pending, file(first.id, 9, "file-3")]);
+  useQgStore.setState({ demoMode: true });
+  check(await store().decideValidation("file-1", "approved", ""), "the decision was refused");
+  check(queued(first.id), "deciding one file sent the agent away while another file is pending");
 }
 
 /** Nobody leaves their desk, whatever the hour; only Hector's desk is in Léo's office. */

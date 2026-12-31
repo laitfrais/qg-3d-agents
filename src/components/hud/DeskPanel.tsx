@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Mic, RotateCcw, Volume2 } from "lucide-react";
-import { briefStatus, isAsking, questionAnnouncement, stateMessageId, validationMessageId, validationText } from "@/lib/announce";
+import { Mic } from "lucide-react";
+import { isAsking } from "@/lib/announce";
 import { agentDisplayName } from "@/lib/display";
 import { GROK_BOT_ID } from "@/lib/ids";
 import { speakerAgentId, waitingAgentIds } from "@/lib/office-sim";
-import { announce, speakFrench, speechRecognitionAvailable, startDictation, stopSpeech } from "@/lib/speech";
+import { speechRecognitionAvailable, startDictation } from "@/lib/speech";
 import { useQgStore } from "@/lib/store";
 import { AgentAvatar } from "./AgentAvatar";
 import { Badge } from "@/components/ui/badge";
@@ -69,30 +69,14 @@ function ReplyBox() {
   const queue = waitingAgentIds();
   const validations = useQgStore((state) => state.validations);
   const files = validations.filter((item) => item.agentId === speakerId && item.status === "pending");
-  // Waiting at the desk for a file only: the announcement is about that file.
+  // Waiting at the desk for a file only: the reply box stays closed.
   const fileOnly = !(live && isAsking(live)) && files.length > 0;
-  const announcement = fileOnly
-    ? questionAnnouncement(files[0].title, files[0].summary)
-    : live && isAsking(live)
-      ? questionAnnouncement(question, live.summary)
-      : briefStatus(question);
-  const full = fileOnly ? [question, ...files.map(validationText)].filter(Boolean).join("\n") : question;
-  const announcedId = speaker?.id;
-  // The message itself, so that VoiceReplies and this panel never both say it.
-  const messageId = fileOnly ? validationMessageId(files[0]) : live ? stateMessageId(live) : "";
 
   useEffect(() => {
     const timer = window.setInterval(() => setTick((value) => value + 1), 600);
     return () => window.clearInterval(timer);
   }, []);
   void tick;
-
-  useEffect(() => {
-    if (!announcedId || !announcement || !messageId) return;
-    return announce(announcement, announcedId, [messageId]);
-  }, [announcement, announcedId, messageId]);
-  // Closing the panel silences it, « Réécouter » included.
-  useEffect(() => () => stopSpeech(), []);
 
   const last = useMemo(() => [...leoMessages].reverse().find((item) => item.kind === "answer"), [leoMessages]);
 
@@ -121,10 +105,6 @@ function ReplyBox() {
         </div>
       </div>
       <p className="rounded-xl bg-white/6 px-3 py-2 text-[#fff4d6] mobile:shrink-0 kb:mobile:max-h-20 kb:mobile:overflow-y-auto">{question}</p>
-      <Button size="sm" variant="outline" className="self-start mobile:shrink-0 mobile:self-stretch kb:mobile:hidden" onClick={() => speakFrench(full, speaker.id)}>
-        <RotateCcw className="h-3.5 w-3.5" />
-        Réécouter
-      </Button>
       <Textarea
         value={draft}
         maxLength={4000}
@@ -221,10 +201,6 @@ function ValidationList() {
               {open ? (
                 <div className="mt-2 space-y-2">
                   <p className="break-words">{item.summary}</p>
-                  <Button size="sm" variant="outline" className="mobile:min-h-11 mobile:w-full" onClick={() => speakFrench(validationText(item), item.agentId)}>
-                    <Volume2 className="h-3.5 w-3.5" />
-                    Écouter
-                  </Button>
                   {item.link ? (
                     <a className="block truncate text-xs text-[#818cf8] mobile:min-h-11 mobile:whitespace-normal mobile:break-all mobile:py-3.5" href={item.link} target="_blank" rel="noreferrer">
                       {item.link}
