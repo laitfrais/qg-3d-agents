@@ -29,6 +29,7 @@ function demo(
     replyStatus: "none",
     replyError: null,
     replyRequestedAt: null,
+    replyValidatedAt: null,
     replySentAt: null,
     needsReply: true,
     triageReason: null,
@@ -75,6 +76,7 @@ export const SEED_INBOX: InboxItem[] = [
     replyDraft: "Le planning me va, on garde la réunion de mardi.",
     replyRevision: 2,
     replyStatus: "validated",
+    replyValidatedAt: ago(30),
   }),
   demo(5, "whatsapp", "Lou Essai", "On cale un créneau cette semaine ?", 6 * 60, false, "https://web.whatsapp.com/", {
     replyDraft: "Avec plaisir, jeudi à 14 h ça te va ?",

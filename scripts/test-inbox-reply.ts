@@ -8,8 +8,10 @@ import {
   filteredItems,
   formatReplyMessage,
   inboxCards,
+  inboxLane,
   mapInboxRow,
   messageTime,
+  sendingItems,
   sentItems,
   type InboxItem,
 } from "../src/lib/inbox";
@@ -352,7 +354,26 @@ async function main() {
   }
   expect("démo : deux sans réponse", filteredItems(demo).length === 2);
   expect("tableau sans les filtrés", inboxCards(demo, Date.now()).every((card) => card.needsReply));
-  expect("envoyées", sentItems(demo).length === 1);
+  expect("validée hors du tableau", inboxCards(demo, Date.now()).every((card) => card.replyStatus !== "validated" && card.personName !== "Noa Fictif"));
+  expect("en cours d'envoi", sendingItems(demo, Date.now()).some((entry) => entry.personName === "Noa Fictif" && entry.replyDraft));
+  expect("envoyées", sentItems(demo).length === 1 && Boolean(sentItems(demo)[0].replyDraft));
+  expect("échec reste à répondre", inboxCards(demo, Date.now()).some((card) => card.replyStatus === "failed"));
+  const approvedRow = { id: "a", reply_status: "approved", needs_reply: true, status: "answered", person_name: "A", received_at: "2026-12-31T10:00:00Z", reply_validated_at: "2026-12-31T11:00:00Z", reply_draft: "Ok" };
+  const approved = mapInboxRow(approvedRow);
+  expect("approved = en cours d'envoi", inboxLane(approved, Date.now()) === "sending");
+  const queued = mapInboxRow({ ...approvedRow, id: "q", reply_status: "queued" });
+  const sending = mapInboxRow({ ...approvedRow, id: "s", reply_status: "sending" });
+  expect("queued et sending = en cours d'envoi", inboxLane(queued, Date.now()) === "sending" && inboxLane(sending, Date.now()) === "sending");
+  const delivered = mapInboxRow({ id: "d", reply_status: "sent", status: "answered", needs_reply: true, received_at: "2026-12-31T10:00:00Z", reply_sent_at: "2026-12-31T11:00:00Z", reply_draft: "Parti" });
+  expect("sent = en attente de retour", inboxLane(delivered, Date.now()) === "sent" && inboxCards([delivered], Date.now()).length === 0);
+  const failedAnswered = mapInboxRow({ id: "f", reply_status: "failed", status: "answered", needs_reply: true, received_at: "2026-12-31T10:00:00Z", reply_error: "Canal fermé" });
+  expect("échec après clôture revient", inboxLane(failedAnswered, Date.now()) === "waiting");
+  const newer = mapInboxRow({ id: "n", reply_status: "sent", status: "answered", needs_reply: true, received_at: "2026-12-31T12:00:00Z", reply_sent_at: "2026-12-31T11:00:00Z" });
+  expect("nouveau message après envoi revient", inboxLane(newer, Date.now()) === "waiting");
+  const revised = mapInboxRow({ id: "r", reply_status: "ready", status: "pending", needs_reply: true, received_at: "2026-12-31T10:00:00Z", reply_draft: "Nouvelle version" });
+  expect("brouillon à revalider revient", inboxLane(revised, Date.now()) === "waiting");
+  const resolved = mapInboxRow({ id: "z", reply_status: "ready", status: "answered", needs_reply: true, received_at: "2026-12-31T10:00:00Z" });
+  expect("résolu reste masqué", inboxLane(resolved, Date.now()) === null);
   const dismissed = applyInboxAction(demo[0], "dismiss");
   expect("masquer", !dismissed.needsReply && dismissed.triageOverride === "dismissed");
   expect("restaurer", applyInboxAction(dismissed, "restore").triageOverride === "restored");

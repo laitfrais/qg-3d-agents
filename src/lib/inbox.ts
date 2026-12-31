@@ -12,6 +12,24 @@ export type InboxAction = (typeof INBOX_ACTIONS)[number];
 export const REPLY_STATUSES = ["none", "generating", "revising", "ready", "validated", "sent", "failed"] as const;
 export type ReplyStatus = (typeof REPLY_STATUSES)[number];
 
+/**
+ * Stored reply_status values, plus the names an agent may write for the same step.
+ * validated: Léo approved the draft and the send is queued.
+ * sent: the reply left and the thread waits for the other person.
+ */
+const REPLY_STATUS_ALIAS: Record<string, ReplyStatus> = {
+  approved: "validated",
+  queued: "validated",
+  sending: "validated",
+  awaiting_reply: "sent",
+  waiting_reply: "sent",
+};
+
+export function normalizeReplyStatus(value: unknown): ReplyStatus {
+  const raw = String(value ?? "none");
+  return REPLY_STATUSES.find((status) => status === raw) ?? REPLY_STATUS_ALIAS[raw] ?? "none";
+}
+
 export const REPLY_ACTIONS = ["generate", "revise", "approve"] as const;
 export type ReplyAction = (typeof REPLY_ACTIONS)[number];
 
@@ -50,6 +68,7 @@ export type InboxItem = {
   replyStatus: ReplyStatus;
   replyError: string | null;
   replyRequestedAt: string | null;
+  replyValidatedAt: string | null;
   replySentAt: string | null;
   needsReply: boolean;
   triageReason: string | null;
@@ -101,9 +120,10 @@ export function mapInboxRow(row: Record<string, unknown>): InboxItem {
     contextSummary: row.context_summary ? String(row.context_summary) : null,
     replyDraft: row.reply_draft ? String(row.reply_draft) : null,
     replyRevision: Number(row.reply_revision ?? 0),
-    replyStatus: REPLY_STATUSES.find((value) => value === row.reply_status) ?? "none",
+    replyStatus: normalizeReplyStatus(row.reply_status),
     replyError: row.reply_error ? String(row.reply_error) : null,
     replyRequestedAt: row.reply_requested_at ? String(row.reply_requested_at) : null,
+    replyValidatedAt: row.reply_validated_at ? String(row.reply_validated_at) : null,
     replySentAt: row.reply_sent_at ? String(row.reply_sent_at) : null,
     needsReply: row.needs_reply !== false,
     triageReason: row.triage_reason ? String(row.triage_reason) : null,
@@ -138,10 +158,44 @@ export function httpUrl(value: unknown): string | null {
   return typeof value === "string" && /^https?:\/\//i.test(value) ? value : null;
 }
 
+function messageAfter(item: InboxItem, stamp: string | null): boolean {
+  if (!stamp) return false;
+  const received = Date.parse(item.receivedAt);
+  const mark = Date.parse(stamp);
+  return Number.isFinite(received) && Number.isFinite(mark) && received > mark;
+}
+
+/** A newer incoming message, or a send failure, puts the thread back in front of Léo. */
+export function replyReturned(item: InboxItem): boolean {
+  if (item.replyStatus === "failed") return true;
+  if (item.replyStatus === "validated") return messageAfter(item, item.replyValidatedAt);
+  if (item.replyStatus === "sent") return messageAfter(item, item.replySentAt);
+  return false;
+}
+
+function snoozeHolds(item: InboxItem, now: number): boolean {
+  return item.status === "snoozed" && Boolean(item.snoozeUntil) && new Date(item.snoozeUntil as string).getTime() > now;
+}
+
+/**
+ * Where the thread sits on the board.
+ * waiting: Léo still has to answer. This is the only set counted by the desk badge.
+ * sending: approved, queued, or sending.
+ * sent: delivered, waiting for the other person.
+ */
+export function inboxLane(item: InboxItem, now: number): "waiting" | "sending" | "sent" | null {
+  if (!item.needsReply) return null;
+  if (item.replyStatus === "validated" && !replyReturned(item)) return "sending";
+  if (item.replyStatus === "sent" && !replyReturned(item)) return "sent";
+  if (snoozeHolds(item, now)) return null;
+  if (item.replyStatus === "failed") return "waiting";
+  if (replyReturned(item)) return "waiting";
+  if (item.status === "answered") return null;
+  return "waiting";
+}
+
 export function isInboxVisible(item: InboxItem, now: number): boolean {
-  if (item.status === "answered" || !item.needsReply) return false;
-  if (item.status !== "snoozed" || !item.snoozeUntil) return true;
-  return new Date(item.snoozeUntil).getTime() <= now;
+  return inboxLane(item, now) === "waiting";
 }
 
 /** Visible people: pinned first, then whoever has been waiting the longest. */
@@ -234,9 +288,15 @@ export function filteredItems(items: InboxItem[]): InboxItem[] {
     .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
 }
 
-export function sentItems(items: InboxItem[]): InboxItem[] {
+export function sendingItems(items: InboxItem[], now: number): InboxItem[] {
   return items
-    .filter((item) => item.replyStatus === "sent")
+    .filter((item) => inboxLane(item, now) === "sending")
+    .sort((a, b) => Date.parse(b.replyValidatedAt ?? b.receivedAt) - Date.parse(a.replyValidatedAt ?? a.receivedAt));
+}
+
+export function sentItems(items: InboxItem[], now = Date.now()): InboxItem[] {
+  return items
+    .filter((item) => inboxLane(item, now) === "sent")
     .sort((a, b) => Date.parse(b.replySentAt ?? b.receivedAt) - Date.parse(a.replySentAt ?? a.receivedAt));
 }
 
@@ -268,9 +328,10 @@ export const REPLY_ERROR_LABEL: Record<ReplyError | "donnee_sensible" | "conflit
 
 /** Why an action cannot start in the current state (double validation, running request...). */
 export function replyBlocker(item: InboxItem, action: ReplyAction, now: number): ReplyError | null {
-  if (item.replyStatus === "sent") return "deja_envoyee";
-  if (item.status === "answered" || !item.needsReply) return "plus_en_attente";
-  if (item.replyStatus === "validated") return "deja_validee";
+  if (item.replyStatus === "sent" && !replyReturned(item)) return "deja_envoyee";
+  if (!item.needsReply) return "plus_en_attente";
+  if (item.status === "answered" && !replyReturned(item)) return "plus_en_attente";
+  if (item.replyStatus === "validated" && !replyReturned(item)) return "deja_validee";
   const pending = item.replyStatus === "generating" || item.replyStatus === "revising";
   // A silent request may be asked again, but never validated over: its draft could still arrive.
   if (pending && (action === "approve" || !replyIsStale(item, now))) return "en_cours";
@@ -295,7 +356,9 @@ export function checkReplyRequest(item: InboxItem, request: ReplyRequest, now: n
 /** Local state after an accepted request, identical to what the server writes. */
 export function applyReplyRequest(item: InboxItem, request: ReplyRequest, now: number): InboxItem {
   const text = request.text?.trim() ? request.text : item.replyDraft;
-  if (request.action === "approve") return { ...item, replyDraft: text, replyStatus: "validated", replyError: null };
+  if (request.action === "approve") {
+    return { ...item, replyDraft: text, replyStatus: "validated", replyError: null, replyValidatedAt: new Date(now).toISOString() };
+  }
   return {
     ...item,
     replyDraft: text,

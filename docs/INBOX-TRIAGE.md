@@ -7,6 +7,8 @@ Le QG n'envoie jamais rien à l'extérieur : ce sont les agents qui génèrent, 
 
 Lis la discussion entière, pas seulement le dernier message, puis renseigne `needs_reply`.
 
+Dès que Léo valide une réponse, l'élément quitte le tableau principal. `validated` (aussi `approved`, `queued`, `sending`) va dans « En cours d'envoi ». `sent` (aussi `awaiting_reply`, `waiting_reply`) va dans « Envoyés, en attente de retour ». Il revient seulement après un nouveau message plus récent que l'envoi, un échec (`failed`), ou un brouillon à revalider (`ready`, `revising`). Une discussion déjà résolue (`answered` sans ces cas) reste masquée.
+
 `needs_reply: true` (tableau principal) si quelqu'un attend quelque chose de Léo :
 une question, une demande, une décision, une date à confirmer, un document à relire, une promesse de retour.
 

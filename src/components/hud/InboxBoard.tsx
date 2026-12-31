@@ -27,6 +27,7 @@ import {
   inboxCards,
   matchesInboxFilter,
   REPLY_STATUS_LABEL,
+  sendingItems,
   sentItems,
   SNOOZE_OPTIONS,
   SOURCE_LABEL,
@@ -345,7 +346,7 @@ function FoldedSection({ title, count, children }: { title: string; count: numbe
   );
 }
 
-function FoldedRow({ item, note, onOpen, children }: { item: InboxItem; note: string; onOpen: () => void; children?: ReactNode }) {
+function FoldedRow({ item, note, draft, onOpen, children }: { item: InboxItem; note: string; draft?: boolean; onOpen: () => void; children?: ReactNode }) {
   return (
     <li className="flex items-center gap-2.5 rounded-xl border border-black/10 bg-[#fbf8f1]/70 px-2 py-1.5">
       <PersonAvatar card={item} />
@@ -353,6 +354,7 @@ function FoldedRow({ item, note, onOpen, children }: { item: InboxItem; note: st
         <span className="block truncate text-[13px] font-semibold">{item.personName}</span>
         <span className="block truncate text-xs">{item.subject}</span>
         <span className="block break-words text-[11px] text-[#7a6651]">{note}</span>
+        {draft && item.replyDraft ? <span className="mt-0.5 block line-clamp-2 break-words text-[11px] text-[#3f342a]">{item.replyDraft}</span> : null}
       </button>
       {children}
     </li>
@@ -376,7 +378,8 @@ export function InboxBoard({ onClose }: { onClose?: () => void }) {
   if (!loaded) return null;
   const bySource = (item: InboxItem) => matchesInboxFilter(item.source, filter);
   const filtered = filteredItems(items).filter(bySource);
-  const sent = sentItems(items).filter(bySource);
+  const sending = sendingItems(items, now).filter(bySource);
+  const sent = sentItems(items, now).filter(bySource);
   const shown = cards.filter(bySource);
   const emptyText = INBOX_FILTERS.find((entry) => entry.id === filter)?.empty ?? "Personne n'attend ta réponse";
 
@@ -441,6 +444,16 @@ export function InboxBoard({ onClose }: { onClose?: () => void }) {
             ))}
           </ul>
         )}
+        <FoldedSection title="En cours d'envoi" count={sending.length}>
+          {sending.map((item) => (
+            <FoldedRow key={item.id} item={item} note={REPLY_STATUS_LABEL[item.replyStatus]} draft onOpen={() => setOpenId(item.id)} />
+          ))}
+        </FoldedSection>
+        <FoldedSection title="Envoyés, en attente de retour" count={sent.length}>
+          {sent.map((item) => (
+            <FoldedRow key={item.id} item={item} note={REPLY_STATUS_LABEL[item.replyStatus]} draft onOpen={() => setOpenId(item.id)} />
+          ))}
+        </FoldedSection>
         <FoldedSection title="Sans réponse nécessaire" count={filtered.length}>
           {filtered.map((item) => (
             <FoldedRow key={item.id} item={item} note={filterReason(item)} onOpen={() => setOpenId(item.id)}>
@@ -455,11 +468,6 @@ export function InboxBoard({ onClose }: { onClose?: () => void }) {
                 <span className="text-xs">Restaurer</span>
               </button>
             </FoldedRow>
-          ))}
-        </FoldedSection>
-        <FoldedSection title="Réponses envoyées (24 h)" count={sent.length}>
-          {sent.map((item) => (
-            <FoldedRow key={item.id} item={item} note="Envoyée" onOpen={() => setOpenId(item.id)} />
           ))}
         </FoldedSection>
       </div>

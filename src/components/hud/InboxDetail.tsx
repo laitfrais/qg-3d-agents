@@ -5,6 +5,7 @@ import { BellOff, Check, Clock, ExternalLink, Mic, Pin, PinOff, Sparkles, Undo2 
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
+  inboxLane,
   REPLY_MAX_DRAFT,
   REPLY_MAX_INSTRUCTION,
   REPLY_STATUS_LABEL,
@@ -238,7 +239,8 @@ export function InboxDetail({
     if (action === "answered" || action === "snooze" || action === "dismiss") onClose();
   }
 
-  const open = item && item.status !== "answered" && item.replyStatus !== "sent";
+  const lane = item ? inboxLane(item, now) : null;
+  const open = lane === "waiting" || lane === "sending";
 
   return (
     <Dialog open onOpenChange={(value) => !value && onClose()}>

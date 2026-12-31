@@ -58,8 +58,9 @@ export async function requestInboxReply(
     .eq("id", itemId)
     .eq("reply_revision", item.replyRevision)
     .eq("reply_status", item.replyStatus)
-    .eq("needs_reply", true)
-    .neq("status", "answered");
+    .eq("needs_reply", true);
+  // Un échec d'envoi, ou un nouveau message, peut revenir alors que la discussion est déjà marquée répondue.
+  if (item.status !== "answered") lock = lock.neq("status", "answered");
   lock = row.reply_requested_at
     ? lock.eq("reply_requested_at", row.reply_requested_at)
     : lock.is("reply_requested_at", null);
