@@ -55,6 +55,9 @@ export const DESKS: DeskSlot[] = [
   desk("palajava-01", "palajava", -9, -8.75, 0),
   desk("recube-ops-01", "recube", -1.8, -10.2, Math.PI),
   desk("recube-ops-02", "recube", 1.8, -10.2, Math.PI),
+  // Support: the two north corners of the Recube room, in line with the room.
+  desk("recube-support-01", "recube", -3.95, -10.65, Math.PI),
+  desk("recube-support-02", "recube", 3.95, -10.65, Math.PI),
   // Vie de Léo: two desks along the west wall, two along the east wall around the door.
   desk("perso-01", "perso", -10.24, -2.2, Math.PI / 2),
   desk("perso-02", "perso", -10.24, -0.4, Math.PI / 2),

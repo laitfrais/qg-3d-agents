@@ -16,6 +16,8 @@ const MODELS: Record<string, string> = {
   "9a2506c2-c598-4023-b3c4-b7ef1c1c7b4d": "/models/characters/women-Casual.glb",
   "a7e40237-ff7e-4879-b78b-e1350e4fd5c2": "/models/characters/men-Business_Man.glb",
   "80138ca8-e7ef-4af0-ac84-3d5316369961": "/models/characters/men-Casual_Hoodie.glb",
+  "b4ecf59a-3bd5-469e-bff9-ad1b8f9d4167": "/models/characters/men-Casual_Hoodie.glb",
+  "4776e284-f119-41bb-905c-1abb85c0f591": "/models/characters/men-Casual_2.glb",
 };
 
 export const LEO_MODEL = "/models/characters/men-Business_Man.glb";

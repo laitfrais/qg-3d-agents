@@ -162,6 +162,28 @@ export const AVATAR_LOOKS: Record<string, AvatarLook> = {
     inner: "#17505b",
     pants: "#27313a",
   }),
+  // Support Paladium: orange hoodie.
+  "b4ecf59a-3bd5-469e-bff9-ad1b8f9d4167": look({
+    skin: "#f1c9a5",
+    hair: "#b5562b",
+    hairStyle: "curly",
+    glasses: "square",
+    headwear: "headphones",
+    shirt: "#ff5c00",
+    pants: "#2b2f38",
+  }),
+  // Support NationsGlory: violet jacket.
+  "4776e284-f119-41bb-905c-1abb85c0f591": look({
+    skin: "#9a6344",
+    hair: "#101010",
+    hairStyle: "slick",
+    beard: "full",
+    headwear: "headphones",
+    shirt: "#6864ff",
+    jacket: "#6864ff",
+    inner: "#e9e8ff",
+    pants: "#23233a",
+  }),
 };
 
 export function lookFor(externalId: string): AvatarLook {

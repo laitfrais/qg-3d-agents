@@ -29,6 +29,8 @@ AGENTS = {
     "9a2506c2-c598-4023-b3c4-b7ef1c1c7b4d": "Camille",
     "a7e40237-ff7e-4879-b78b-e1350e4fd5c2": "Antoine",
     "80138ca8-e7ef-4af0-ac84-3d5316369961": "Hugo",
+    "b4ecf59a-3bd5-469e-bff9-ad1b8f9d4167": "Yannick · Support",
+    "4776e284-f119-41bb-905c-1abb85c0f591": "Bob · Support",
 }
 
 

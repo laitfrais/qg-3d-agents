@@ -186,7 +186,7 @@ export const DECOR: Furnishing[] = [
   item("det-lamp", "detente", "decor", "lamproundfloor", { height: 1.45 }, { x: 12.3, z: 5.3 }),
   rug("det-rug", "detente", 3.0, { x: 9, z: 9.1, tint: "#6aa397" }),
 
-  // Salle Recube: two desks, a sofa on the west wall.
+  // Salle Recube: the desks come from DESKS, a sofa on the west wall.
   seat("recube-sofa", "recube", "loungesofa", 1.7, { x: -4.66, z: -9.2, rotY: E, tint: "#5b21b6" }),
   coffeeTable("recube-table", "recube", { x: -3.6, z: -9.2, rotY: E }),
   shelf("recube-shelf", "recube", "bookcaseclosed", { x: 4.77, z: -9.2, rotY: W, tint: "#5b21b6" }),
